@@ -56,6 +56,7 @@ object cabmessage : gui.window {
 	// what shows: "allow", "list", "thread" or "new"
 	str Screen = "list"
 	list messages.conversation Convos
+	int Sel = -1                 // the conversation the arrow keys are on (-1: none)
 	double ListScroll
 	str Search
 	list messages.message Found
@@ -463,6 +464,11 @@ object cabmessage : gui.window {
 		if I > 0 {
 			C.set_color P.Edge
 			C.fill_rectangle Tx, Y, X + W - 16.0 - Tx, 1.0
+		}
+		if I == Sel {
+			C.set_color P.Accent
+			C.set_line_width 2.0
+			C.round_rectangle X + 4.0, Y + 2.0, W - 8.0, ROW_H - 4.0, 16.0
 		}
 		add_zone X, Y, W, ROW_H, "convo", I, ""
 		int Part = C.part "button", Who + (Cv.Unread > 0 ? ", " + Cv.Unread.text + " unread" : ""), X, Y, W, ROW_H
@@ -896,6 +902,7 @@ object cabmessage : gui.window {
 
 	void go_list {
 		Screen = "list"
+		Sel = -1
 		ListScroll = 0.0
 		set_typing ""
 		reload
@@ -1074,6 +1081,20 @@ object cabmessage : gui.window {
 			C.redraw
 			return
 		}
+		// (the arrow keys, on the conversations: one chosen, Enter opens it)
+		if Screen == "list" && Typing.length == 0 && (K == "down" || K == "up") {
+			int Most = (int)Convos.length - 1
+			Sel = K == "down" ? (Sel < Most ? Sel + 1 : Most) : (Sel > 0 ? Sel - 1 : 0)
+			tell "chosen " + Sel.text
+			C.redraw
+			return
+		}
+		if K == "enter" && Screen == "list" && Typing.length == 0 && Sel >= 0 && Sel < (int)Convos.length {
+			messages.conversation Cv = Convos[Sel].copy
+			open_convo Cv
+			C.redraw
+			return
+		}
 		if K == "enter" && Typing == "to" {
 			list messages.contact Fit = fitting
 			if looks_like_number To {
@@ -1105,6 +1126,8 @@ object cabmessage : gui.window {
 		if Phone && one_character(K) {
 			if Typing.length == 0 && Screen == "list" {
 				set_typing "search"
+			} else if Typing.length == 0 && Screen == "thread" {
+				set_typing "draft"
 			}
 			type_in K
 		}

@@ -28,20 +28,13 @@ sleep 12
 adb exec-out screencap -p > shots/android-list.png
 echo "--- the conversations"
 python3 "$LOOK" shots/android-list.png || true
-SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
-W=${SIZE%x*}
-H=${SIZE#*x}
-DENSITY=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
-pt() { echo $(( $1 * DENSITY / 160 )); }
-# the first conversation tapped (under the title and the box to find one:
-# 180 points down)
-adb shell input tap $((W / 2)) $(pt 180)
+# the first conversation chosen with the arrow keys, and opened (Enter);
+# a text typed (its keys) and sent (Enter)
+adb shell input keyevent KEYCODE_DPAD_DOWN
+sleep 1
+adb shell input keyevent KEYCODE_ENTER
 sleep 3
-# the box to write in, at the foot (above the phone's own buttons), tapped;
-# a text typed, and Send
-adb shell input tap $((W / 3)) $((H - $(pt 110)))
-sleep 2
-adb shell input text "See%syou%sthen"
+adb shell input text "see%syou%sthen"
 sleep 2
 adb exec-out screencap -p > shots/android-draft.png
 adb shell input keyevent KEYCODE_ENTER
@@ -53,7 +46,7 @@ adb logcat -d > shots/android-logcat.txt
 grep -E " cabby |$PKG|AndroidRuntime| F DEBUG" shots/android-logcat.txt | grep -v "glBind" | tail -40
 fail=0
 adb shell pidof "$PKG" >/dev/null && echo "ok: it runs" || { echo "MISSING: it isn't running"; fail=1; }
-for want in "screen list, conversations [1-9]" "open [0-9+]+ [1-9]" "sent to [0-9+]+: See you then"; do
+for want in "screen list, conversations [1-9]" "open [0-9+]+ [1-9]" "sent to [0-9+]+: see you then"; do
 	if grep -qE " cabby +: $want" shots/android-logcat.txt; then
 		echo "ok: $want"
 	else

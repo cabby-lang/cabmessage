@@ -45,6 +45,12 @@ said "screen list, conversations 4" || fail "four conversations"
 said "open +61400333444 2" || fail "the first: Ben's, with its two messages"
 ok "the conversations, newest first; the first opened"
 
+# the arrow keys: the second chosen, and opened with Enter (a phone's, too)
+fresh
+run "key down; key down; key enter; wait 100;"
+said "chosen 1" && said "open 0400777888 2" || fail "Down twice, Enter: Claire's"
+ok "the arrow keys and Enter"
+
 # Anna's (the third): a text written with a phone's keys, and sent
 fresh
 run "press 1 200 300; wait 100; press 1 150 800; key S; key e; key e; key space; key y; key o; key u; key !; wait 50; $(shot draft) press 1 350 800; wait 100; $(shot sent)"
