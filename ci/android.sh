@@ -34,7 +34,11 @@ adb shell input keyevent KEYCODE_DPAD_DOWN
 sleep 1
 adb shell input keyevent KEYCODE_ENTER
 sleep 3
-adb shell input text "see%syou%sthen"
+# (its first letter starts the box to write in, and the phone's keyboard,
+# which takes the rest once it's up)
+adb shell input text "s"
+sleep 2
+adb shell input text "ee%syou%sthen"
 sleep 2
 adb exec-out screencap -p > shots/android-draft.png
 adb shell input keyevent KEYCODE_ENTER
