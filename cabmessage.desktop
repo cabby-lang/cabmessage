@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CabMessage
+GenericName=Text messages
+Comment=A phone's text messages, in Cabpatch's look
+Exec=cabmessage
+Icon=cabmessage
+Terminal=false
+Categories=Network;Chat;
+StartupWMClass=cabmessage

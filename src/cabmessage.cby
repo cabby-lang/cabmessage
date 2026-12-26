@@ -1,0 +1,1191 @@
+// cabmessage.cby -- CabMessage: a phone's text messages, in Cabpatch's
+// look, in Cabby (the messages library).
+//
+//	the conversations   newest first: each person's photo (or a coloured
+//	                    circle with their first letter), their name (or
+//	                    number), the last words, when, and how many are
+//	                    unread; a box at the top finds messages by their
+//	                    words; + starts a new one
+//	a conversation      its messages as bubbles (yours on the right), the
+//	                    days between them; a box at the foot to write in,
+//	                    and Send; a message held: copied
+//	a new one           To: a contact's name or a number, typed; the
+//	                    contacts that fit, to tap
+//
+// It's a companion to the phone's own messages app, which still receives
+// texts first and saves them (and does picture messages and RCS chats):
+// this one reads them from the phone's store, and sends texts, which
+// Android saves there too. On a computer, $CABBY_MESSAGES gives it pretend
+// ones (the messages library says how). $CABMESSAGE_TELL: what it does,
+// printed (for its tests).
+
+use gui
+use messages
+use settings
+use look
+use dates
+use time
+use math
+use shell
+use local looks
+
+const double TOP = 14.0
+const double SIDE = 14.0
+const double ROW_H = 76.0        // a conversation in the list
+const double AVATAR = 48.0
+const long CHECK_MS = 1500       // how often the texts are looked at for a change
+
+struct zone {
+	double X
+	double Y
+	double W
+	double H
+	str What
+	int N
+	str Id
+}
+
+object cabmessage : gui.window {
+	gui.canvas C
+	list zone Zones
+	palette P
+	str Theme = "dark"
+	bool Tells
+	bool Phone
+
+	// what shows: "allow", "list", "thread" or "new"
+	str Screen = "list"
+	list messages.conversation Convos
+	double ListScroll
+	str Search
+	list messages.message Found
+	// (where what's typed goes: "search", "draft", "to", or "")
+	str Typing
+
+	// the conversation shown
+	long Thread                  // its thread (0: a new one, not sent to yet)
+	str Number
+	str Name
+	str Photo
+	list messages.message Msgs
+	double Back                  // how far it's scrolled back from its newest
+	double MostBack
+	str Draft
+	long Showing                 // a message found, scrolled to (its id; 0: none)
+	bool ShowPending
+
+	// a new one
+	str To
+	list messages.contact People
+
+	long Changes = -1
+	long CheckedAt
+	double PanY
+	str Note
+	long NoteAt
+	bool ThemeOpen
+
+	void build {
+		set_title "CabMessage"
+		set_size 420, 780
+		set_margin 0
+		Tells = shell.has "CABMESSAGE_TELL"
+		Phone = gui.one_window
+		Theme = settings.get "cabmessage", "theme", "dark"
+		P = palette_for Theme
+		C = add_canvas 0, 0
+		C.on_draw draw
+		C.on_click clicked
+		C.on_pan panned
+		C.on_hold held
+		C.set_description "CabMessage"
+		on_key keyed
+		// (a computer's keyboard: what's typed, as text. A phone's comes as
+		// keys, a character each: a window taking text itself would have
+		// the phone's keyboard up from the start)
+		if !Phone {
+			on_text typed_text_in
+		}
+		on_focus focused
+		every time.milliseconds(250), tick
+		Screen = messages.allowed ? "list" : "allow"
+		if Screen == "list" {
+			reload
+		}
+		tell "screen " + Screen + ", conversations " + Convos.length.text
+	}
+
+	void tell const str &Words {
+		if Tells {
+			println Words
+		}
+	}
+
+	// ---- the texts, read again when they change
+
+	void reload {
+		Convos = messages.conversations
+		Changes = messages.changes
+		CheckedAt = gui.now_ms
+		if Screen == "thread" && Thread != 0 {
+			Msgs = messages.in_thread Thread
+		}
+		if Search.length > 0 {
+			Found = messages.search Search
+		}
+	}
+
+	void focused {
+		if has_focus {
+			check
+		}
+	}
+
+	void check {
+		if Screen == "allow" {
+			if messages.allowed {
+				Screen = "list"
+				tell "allowed"
+				reload
+				C.redraw
+			}
+			return
+		}
+		long Now = messages.changes
+		CheckedAt = gui.now_ms
+		if Now != Changes {
+			reload
+			// (a new one's first text sent: its thread, found)
+			if Screen == "thread" && Thread == 0 {
+				find_thread
+			}
+			tell "changed: conversations " + Convos.length.text
+			C.redraw
+		}
+	}
+
+	void tick {
+		if gui.now_ms - CheckedAt > CHECK_MS {
+			check
+		}
+		if Note.length > 0 && gui.now_ms - NoteAt > 2200 {
+			Note = ""
+			C.redraw
+		}
+	}
+
+	void say_note const str &Words {
+		Note = Words.copy
+		NoteAt = gui.now_ms
+		tell "note " + Words
+		C.redraw
+	}
+
+	// ---- drawing
+
+	str font const str &Face, double Points {
+		return Face + " " + ((int)(Points + 0.5)).text
+	}
+
+	void add_zone double X, double Y, double W, double H, const str &What, int N, const str &Id {
+		zone Z
+		Z.X = X
+		Z.Y = Y
+		Z.W = W
+		Z.H = H
+		Z.What = What.copy
+		Z.N = N
+		Z.Id = Id.copy
+		Zones.add Z
+	}
+
+	void draw {
+		Zones.clear
+		double W = (double)C.width
+		double H = (double)C.height
+		C.set_color P.Back
+		C.fill_rectangle 0.0, 0.0, W, H
+		if Screen == "allow" {
+			draw_allow W, H
+		} else if Screen == "list" {
+			draw_list W, H
+		} else if Screen == "thread" {
+			draw_thread W, H
+		} else {
+			draw_new W, H
+		}
+		if ThemeOpen {
+			draw_themes W, H
+		}
+		if Note.length > 0 {
+			C.set_font font("Sans", 13.0)
+			double Tw = C.text_width(Note) + 32.0
+			C.set_color P.Edge
+			C.fill_round_rectangle (W - Tw) / 2.0, H - 150.0, Tw, 38.0, 19.0
+			C.set_color P.Text
+			C.write (W - Tw) / 2.0 + 16.0, H - 140.0, Note
+		}
+	}
+
+	void draw_card double X, double Y, double W, double H, double R {
+		C.set_color P.Card
+		C.fill_round_rectangle X, Y, W, H, R
+		C.set_color P.Edge
+		C.set_line_width 1.0
+		C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, H - 1.0, R
+	}
+
+	// a person: their photo, or a coloured circle with their first letter
+	void draw_avatar const str &Who, const str &Num, const str &Pic, double X, double Y, double Size {
+		if Pic.length > 0 && gui.is_picture(Pic) {
+			C.image_fitted X, Y, Size, Size, Pic
+			return
+		}
+		C.set_color person_colour(Num)
+		C.fill_circle X + Size / 2.0, Y + Size / 2.0, Size / 2.0
+		str L = Who.length > 0 && Who[0 to 0].lower != Who[0 to 0].upper ? Who[0 to 0].upper : "#"
+		C.set_font font("Sans Bold", Size * 0.4)
+		C.set_color "#1e1e2e"
+		C.write X + (Size - C.text_width(L)) / 2.0, Y + Size * 0.27, L
+	}
+
+	// a round button with a glyph (24-point path data)
+	void draw_round_button double X, double Y, double Size, const str &Glyph, bool Lit, const str &What, const str &Said {
+		C.set_color Lit ? P.Accent.copy : P.Edge.copy
+		C.fill_circle X + Size / 2.0, Y + Size / 2.0, Size / 2.0
+		C.set_color Lit ? P.OnAccent.copy : P.Text.copy
+		C.set_line_width 2.0
+		double S = Size * 0.5 / 24.0
+		C.path X + Size * 0.25, Y + Size * 0.25, S, Glyph
+		add_zone X, Y, Size, Size, What, 0, ""
+		C.part "button", Said, X, Y, Size, Size
+	}
+
+	// when, as the list says it: "14:32" today, "Yesterday", "Mon" this
+	// week, "12 Dec" this year, else "12/12/25"
+	str when_text long Secs const {
+		date_time T = ((moment)(Secs * 1000000000)).local
+		date Today = dates.today
+		long Days = Today - T.date
+		if Days <= 0 {
+			return T.format "h:mm"
+		}
+		if Days == 1 {
+			return "Yesterday"
+		}
+		if Days < 7 {
+			return T.format "ddd"
+		}
+		if T.year == Today.year {
+			return T.format "d mmm"
+		}
+		return T.format "d/m/yy"
+	}
+
+	// a day, as the conversation says it between its messages
+	str day_text long Secs const {
+		date_time T = ((moment)(Secs * 1000000000)).local
+		long Days = dates.today - T.date
+		if Days <= 0 {
+			return "Today"
+		}
+		if Days == 1 {
+			return "Yesterday"
+		}
+		if Days < 7 {
+			return T.format "dddd"
+		}
+		return T.format "dddd d mmmm yyyy"
+	}
+
+	// a text in lines no wider than Width
+	list str wrapped const str &Text, double Width {
+		list str Lines
+		for Para in Text.split "\n" {
+			str Line
+			for Word in Para.split " " {
+				str Try = Line.length == 0 ? Word.copy : Line + " " + Word
+				if C.text_width(Try) <= Width || Line.length == 0 && C.text_width(Word) <= Width {
+					Line = Try.copy
+					continue
+				}
+				if Line.length > 0 {
+					Lines.add Line.copy
+				}
+				Line = Word.copy
+				// (a word too long for a line: cut where it fits)
+				while C.text_width(Line) > Width && Line.length > 1 {
+					long Cut = Line.length - 1
+					str Part = Line[0 to Cut - 1]
+					while Cut > 1 && C.text_width(Part) > Width {
+						Cut--
+						Part = Line[0 to Cut - 1]
+					}
+					Lines.add Line[0 to Cut - 1]
+					Line = Line[Cut to]
+				}
+			}
+			Lines.add Line.copy
+		}
+		return Lines
+	}
+
+	// ---- not allowed yet
+	void draw_allow double W, double H {
+		double X = SIDE
+		double Wd = W - SIDE * 2.0
+		double Y = H * 0.22
+		draw_card X, Y, Wd, 250.0, 22.0
+		C.set_font font("Sans Bold", 22.0)
+		C.set_color P.Text
+		C.write X + 22.0, Y + 22.0, "CabMessage"
+		C.set_font font("Sans", 15.0)
+		C.set_color P.Sub
+		str Why = Phone ? "To show your texts and send them, CabMessage needs your permission to read and send SMS, and to read your contacts' names and photos." : "Texts are a phone's: CabMessage reads and sends them on an Android phone. On a computer it can show pretend ones, to try it (CABBY_MESSAGES: the messages library says how)."
+		list str Lines = wrapped Why, Wd - 44.0
+		double Ly = Y + 62.0
+		for L in Lines {
+			C.write X + 22.0, Ly, L
+			Ly += 22.0
+		}
+		if !Phone {
+			return
+		}
+		C.set_font font("Sans Bold", 16.0)
+		double Bw = C.text_width("Allow") + 48.0
+		C.set_color P.Accent
+		C.fill_round_rectangle X + 22.0, Y + 250.0 - 22.0 - 48.0, Bw, 48.0, 16.0
+		C.set_color P.OnAccent
+		C.write X + 46.0, Y + 250.0 - 22.0 - 48.0 + 13.0, "Allow"
+		add_zone X + 22.0, Y + 250.0 - 70.0, Bw, 48.0, "allow", 0, ""
+		C.part "button", "Allow", X + 22.0, Y + 180.0, Bw, 48.0
+	}
+
+	// ---- the conversations
+	void draw_list double W, double H {
+		double X = SIDE
+		double Wd = W - SIDE * 2.0
+		// the title, and the colours' button
+		C.set_font font("Sans Bold", 26.0)
+		C.set_color P.Text
+		C.write X + 6.0, TOP + 8.0, "Messages"
+		draw_round_button W - SIDE - 40.0, TOP + 4.0, 40.0, "M5 12h.01 M12 12h.01 M19 12h.01", ThemeOpen, "themes", "Colours"
+		// the box to find messages in
+		double Sy = TOP + 56.0
+		C.set_color P.Card
+		C.fill_round_rectangle X, Sy, Wd, 50.0, 16.0
+		C.set_color Typing == "search" ? P.Accent.copy : P.Edge.copy
+		C.set_line_width 1.5
+		C.round_rectangle X + 0.75, Sy + 0.75, Wd - 1.5, 48.5, 16.0
+		look.icon C, "search", X + 14.0, Sy + 13.0, 24.0, P.Sub
+		C.set_font font("Sans", 16.0)
+		str Shown = look.fitted C, Search, Wd - 100.0
+		if Search.length > 0 {
+			C.set_color P.Text
+			C.write X + 48.0, Sy + 14.0, Shown
+		} else {
+			C.set_color P.Sub
+			C.write X + 48.0, Sy + 14.0, "Find a message"
+		}
+		if Typing == "search" {
+			C.set_color P.Accent
+			C.fill_rectangle X + 49.0 + (Search.length > 0 ? C.text_width(Shown) : 0.0), Sy + 12.0, 1.5, 24.0
+		}
+		if Search.length > 0 {
+			C.set_color P.Sub
+			C.set_line_width 2.0
+			C.path X + Wd - 38.0, Sy + 13.0, 1.0, look.icon_path("close")
+			add_zone X + Wd - 50.0, Sy, 50.0, 50.0, "clear search", 0, ""
+			C.part "button", "Clear what's typed", X + Wd - 50.0, Sy, 50.0, 50.0
+		}
+		add_zone X, Sy, Wd - (Search.length > 0 ? 50.0 : 0.0), 50.0, "search", 0, ""
+		int SearchPart = C.part "entry", "Find a message", X, Sy, Wd, 50.0
+		if Search.length > 0 {
+			C.part_detail SearchPart, Search
+		}
+		double Top = Sy + 50.0 + 12.0
+		C.clip 0.0, Top, W, H - Top
+		double Y = Top - ListScroll
+		if Search.length > 0 {
+			Y = draw_found X, Y, Wd, Top, H
+		} else if Convos.length == 0 {
+			C.set_font font("Sans", 15.0)
+			C.set_color P.Sub
+			C.write X + 8.0, Y + 12.0, "No texts yet: + to write one"
+			Y += 48.0
+		} else {
+			double Ch = (double)Convos.length * ROW_H + 12.0
+			draw_card X, Y, Wd, Ch, 22.0
+			for i in Convos.length {
+				double Ry = Y + 6.0 + (double)i * ROW_H
+				if Ry + ROW_H > Top && Ry < H {
+					messages.conversation Cv = Convos[i].copy
+					draw_convo Cv, (int)i, X, Ry, Wd
+				}
+			}
+			Y += Ch
+		}
+		Y += 90.0
+		C.unclip
+		double Most = Y + ListScroll - H
+		MostBack = Most > 0.0 ? Most : 0.0
+		// + : a new one
+		draw_round_button W - SIDE - 62.0, H - 30.0 - 62.0, 62.0, "M12 5v14 M5 12h14", true, "new", "A new message"
+	}
+
+	void draw_convo const messages.conversation &Cv, int I, double X, double Y, double W {
+		str Who = Cv.Name.length > 0 ? Cv.Name.copy : Cv.Number.copy
+		draw_avatar Who, Cv.Number, Cv.Photo, X + 14.0, Y + 12.0, AVATAR
+		double Tx = X + 14.0 + AVATAR + 14.0
+		str When = when_text Cv.When
+		C.set_font font("Sans", 12.0)
+		double Ww = C.text_width When
+		C.set_color Cv.Unread > 0 ? P.Accent.copy : P.Sub.copy
+		C.write X + W - 16.0 - Ww, Y + 16.0, When
+		C.set_font font(Cv.Unread > 0 ? "Sans Bold" : "Sans Bold", 16.0)
+		C.set_color P.Text
+		C.write Tx, Y + 13.0, look.fitted(C, Who, X + W - 24.0 - Ww - Tx)
+		str Last = (Cv.LastMine ? "You: " : "") + Cv.Last.replace("\n", " ")
+		C.set_font font(Cv.Unread > 0 ? "Sans Bold" : "Sans", 14.0)
+		C.set_color Cv.Unread > 0 ? P.Text.copy : P.Sub.copy
+		double Right = Cv.Unread > 0 ? 44.0 : 16.0
+		C.write Tx, Y + 39.0, look.fitted(C, Last, X + W - Right - Tx)
+		if Cv.Unread > 0 {
+			str N = Cv.Unread.text
+			C.set_font font("Sans Bold", 12.0)
+			double Bw = C.text_width(N) + 14.0
+			Bw = Bw < 22.0 ? 22.0 : Bw
+			C.set_color P.Accent
+			C.fill_round_rectangle X + W - 16.0 - Bw, Y + 38.0, Bw, 22.0, 11.0
+			C.set_color P.OnAccent
+			C.write X + W - 16.0 - Bw + (Bw - C.text_width(N)) / 2.0, Y + 41.0, N
+		}
+		if I > 0 {
+			C.set_color P.Edge
+			C.fill_rectangle Tx, Y, X + W - 16.0 - Tx, 1.0
+		}
+		add_zone X, Y, W, ROW_H, "convo", I, ""
+		int Part = C.part "button", Who + (Cv.Unread > 0 ? ", " + Cv.Unread.text + " unread" : ""), X, Y, W, ROW_H
+		C.part_detail Part, Last
+	}
+
+	// what was found: a row each (who, the words, when); gives the foot
+	double draw_found double X, double Y0, double W, double Top, double H {
+		double Y = Y0
+		C.set_font font("Sans Bold", 12.0)
+		C.set_color P.Sub
+		C.write X + 8.0, Y + 4.0, Found.length == 0 ? "NOTHING FOUND" : (Found.length == 1 ? "1 MESSAGE" : Found.length.text + " MESSAGES")
+		Y += 28.0
+		if Found.length == 0 {
+			return Y
+		}
+		double Rh = 72.0
+		double Ch = (double)Found.length * Rh + 12.0
+		draw_card X, Y, W, Ch, 22.0
+		for i in Found.length {
+			double Ry = Y + 6.0 + (double)i * Rh
+			if Ry + Rh < Top || Ry > H {
+				continue
+			}
+			messages.message M = Found[i].copy
+			str Who = name_of M.Number
+			if i > 0 {
+				C.set_color P.Edge
+				C.fill_rectangle X + 16.0, Ry, W - 32.0, 1.0
+			}
+			str When = when_text M.When
+			C.set_font font("Sans", 12.0)
+			double Ww = C.text_width When
+			C.set_color P.Sub
+			C.write X + W - 16.0 - Ww, Ry + 12.0, When
+			C.set_font font("Sans Bold", 15.0)
+			C.set_color P.Text
+			C.write X + 16.0, Ry + 10.0, look.fitted(C, (M.Mine ? "You to " : "") + Who, W - 48.0 - Ww)
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Sub
+			str Bit = around M.Words, Search
+			C.write X + 16.0, Ry + 36.0, look.fitted(C, Bit, W - 32.0)
+			add_zone X, Ry, W, Rh, "found", (int)i, ""
+			C.part "button", Who + ": " + M.Words, X, Ry, W, Rh
+		}
+		return Y + Ch
+	}
+
+	// a message's words around what was found in them
+	str around const str &Words, const str &Want const {
+		str Flat = Words.replace "\n", " "
+		long At = Flat.lower.find Want.lower
+		if At <= 24 {
+			return Flat
+		}
+		return "…" + Flat[At - 20 to]
+	}
+
+	// a number's name, as the conversations have it (or the number)
+	str name_of const str &Num const {
+		for Cv in Convos {
+			if Cv.Number == Num && Cv.Name.length > 0 {
+				return Cv.Name.copy
+			}
+		}
+		return Num.copy
+	}
+
+	// ---- a conversation
+	void draw_thread double W, double H {
+		// its foot: the box to write in, and Send
+		C.set_font font("Sans", 16.0)
+		double Fw = W - SIDE * 2.0 - 60.0
+		str Text = Draft.copy
+		list str Lines = wrapped Text, Fw - 32.0
+		int Shown = (int)Lines.length > 5 ? 5 : (int)Lines.length
+		double Fh = 22.0 * (double)(Shown < 1 ? 1 : Shown) + 26.0
+		double Fy = H - 14.0 - Fh
+		// the bar at the top
+		double Bar = TOP + 56.0
+		// the messages, newest at the foot
+		double Top = Bar + 6.0
+		double Foot = Fy - 10.0
+		C.clip 0.0, Top, W, Foot - Top
+		double Max = W * 0.74
+		// (laid out from the newest up)
+		double Y = Foot + Back
+		str Day = ""
+		long i = (long)Msgs.length - 1
+		double Lowest = Y
+		while i >= 0 {
+			messages.message M = Msgs[i].copy
+			C.set_font font("Sans", 15.0)
+			list str Ls = wrapped M.Words, Max - 28.0
+			double Bh = 20.0 * (double)Ls.length + 20.0
+			double Bw = 0.0
+			for L in Ls {
+				double Lw = C.text_width L
+				Bw = Lw > Bw ? Lw : Bw
+			}
+			Bw += 28.0
+			// (under a message of yours: how it went, unless it's sent)
+			bool Said = M.Mine && M.How != "sent"
+			double Under = Said ? 18.0 : 0.0
+			// (the time under the last of a run from one side)
+			bool LastOfRun = i == (long)Msgs.length - 1 || Msgs[i + 1].Mine != M.Mine || Msgs[i + 1].When - M.When > 600
+			if LastOfRun && !Said {
+				Under = 18.0
+			}
+			Y -= Bh + Under + 6.0
+			// (a message found: scrolled to, in the middle)
+			if ShowPending && M.Id == Showing {
+				double From = Foot + Back - Y
+				double Want = From - (Foot - Top) / 2.0
+				Back = Want > 0.0 ? Want : 0.0
+				ShowPending = false
+				C.redraw
+			}
+			double Bx = M.Mine ? W - SIDE - Bw : SIDE
+			if Y + Bh > Top - 40.0 && Y < Foot {
+				C.set_color M.Mine ? P.Accent.copy : P.Card.copy
+				C.fill_round_rectangle Bx, Y, Bw, Bh, 18.0
+				if M.Id == Showing {
+					C.set_color P.Text
+					C.set_line_width 2.0
+					C.round_rectangle Bx - 3.0, Y - 3.0, Bw + 6.0, Bh + 6.0, 20.0
+				}
+				C.set_color M.Mine ? P.OnAccent.copy : P.Text.copy
+				for k in Ls.length {
+					C.write Bx + 14.0, Y + 10.0 + 20.0 * (double)k, Ls[k]
+				}
+				if Under > 0.0 {
+					C.set_font font("Sans", 11.0)
+					str What = M.How == "failed" ? "Not sent" : (M.How == "sending" ? "Sending…" : (M.Mine && M.How == "sent" ? "" : ""))
+					str Time = ((moment)(M.When * 1000000000)).local.format "h:mm"
+					str Line = What.length > 0 ? What : Time
+					C.set_color M.How == "failed" ? P.Danger.copy : P.Sub.copy
+					double Lw = C.text_width Line
+					C.write M.Mine ? Bx + Bw - Lw - 4.0 : Bx + 4.0, Y + Bh + 3.0, Line
+				}
+				add_zone Bx, Y, Bw, Bh, "message", (int)i, ""
+				int Part = C.part "text", (M.Mine ? "You: " : name_of(M.Number) + ": ") + M.Words, Bx, Y, Bw, Bh
+				C.part_detail Part, ((moment)(M.When * 1000000000)).local.format("dddd d mmmm, h:mm")
+			}
+			// (a new day, above it: the day)
+			str D = day_text M.When
+			bool NewDay = i == 0 || day_text(Msgs[i - 1].When) != D
+			if NewDay {
+				Y -= 34.0
+				if Y + 34.0 > Top && Y < Foot {
+					C.set_font font("Sans Bold", 12.0)
+					C.set_color P.Sub
+					C.write (W - C.text_width(D)) / 2.0, Y + 10.0, D
+				}
+			}
+			i--
+		}
+		C.unclip
+		double Most = Foot - Y - (Foot - Top) + Back
+		MostBack = Most > 0.0 ? Most : 0.0
+		if Msgs.length == 0 {
+			C.set_font font("Sans", 15.0)
+			C.set_color P.Sub
+			str Words = "Write your first text to them below"
+			C.write (W - C.text_width(Words)) / 2.0, Foot - 40.0, Words
+		}
+		// the bar: Back, the person, their number
+		C.set_color P.Back
+		C.fill_rectangle 0.0, 0.0, W, Bar
+		C.set_color P.Edge
+		C.fill_rectangle 0.0, Bar, W, 1.0
+		C.set_color P.Text
+		C.set_line_width 2.5
+		C.path SIDE + 4.0, TOP + 12.0, 1.0, "M15 6l-6 6 6 6"
+		add_zone 0.0, TOP, 56.0, 48.0, "back", 0, ""
+		C.part "button", "Back", 0.0, TOP, 56.0, 48.0
+		str Who = Name.length > 0 ? Name.copy : Number.copy
+		str Num = Number.copy
+		str Pic = Photo.copy
+		draw_avatar Who, Num, Pic, SIDE + 40.0, TOP + 4.0, 40.0
+		C.set_font font("Sans Bold", 17.0)
+		C.set_color P.Text
+		C.write SIDE + 92.0, TOP + 5.0, look.fitted(C, Who, W - SIDE * 2.0 - 100.0)
+		if Name.length > 0 {
+			C.set_font font("Sans", 13.0)
+			C.set_color P.Sub
+			C.write SIDE + 92.0, TOP + 27.0, Number
+		}
+		// the box to write in
+		C.set_color P.Card
+		C.fill_round_rectangle SIDE, Fy, Fw, Fh, 22.0
+		C.set_color Typing == "draft" ? P.Accent.copy : P.Edge.copy
+		C.set_line_width 1.5
+		C.round_rectangle SIDE + 0.75, Fy + 0.75, Fw - 1.5, Fh - 1.5, 22.0
+		C.set_font font("Sans", 16.0)
+		if Draft.length == 0 {
+			C.set_color P.Sub
+			C.write SIDE + 16.0, Fy + 13.0, "Text message"
+			if Typing == "draft" {
+				C.set_color P.Accent
+				C.fill_rectangle SIDE + 16.0, Fy + 11.0, 1.5, 24.0
+			}
+		} else {
+			C.set_color P.Text
+			int From = (int)Lines.length - Shown
+			for k in Shown {
+				C.write SIDE + 16.0, Fy + 13.0 + 22.0 * (double)k, Lines[From + (int)k]
+			}
+			if Typing == "draft" {
+				str LastLine = Lines[Lines.length - 1].copy
+				C.set_color P.Accent
+				C.fill_rectangle SIDE + 17.0 + C.text_width(LastLine), Fy + 11.0 + 22.0 * (double)(Shown - 1), 1.5, 24.0
+			}
+		}
+		add_zone SIDE, Fy, Fw, Fh, "draft", 0, ""
+		int DraftPart = C.part "entry", "Text message", SIDE, Fy, Fw, Fh
+		if Draft.length > 0 {
+			C.part_detail DraftPart, Draft
+		}
+		// Send
+		draw_round_button W - SIDE - 50.0, Fy + Fh - 50.0 + 2.0, 50.0, "M5 12h14 M13 6l6 6-6 6", Draft.trim.length > 0, "send", "Send"
+	}
+
+	// ---- a new one: To, and the contacts that fit
+	void draw_new double W, double H {
+		double Bar = TOP + 56.0
+		C.set_color P.Text
+		C.set_line_width 2.5
+		C.path SIDE + 4.0, TOP + 12.0, 1.0, "M15 6l-6 6 6 6"
+		add_zone 0.0, TOP, 56.0, 48.0, "back", 0, ""
+		C.part "button", "Back", 0.0, TOP, 56.0, 48.0
+		C.set_font font("Sans Bold", 20.0)
+		C.write SIDE + 44.0, TOP + 12.0, "New message"
+		double X = SIDE
+		double Wd = W - SIDE * 2.0
+		double Y = Bar
+		C.set_color P.Card
+		C.fill_round_rectangle X, Y, Wd, 50.0, 16.0
+		C.set_color Typing == "to" ? P.Accent.copy : P.Edge.copy
+		C.set_line_width 1.5
+		C.round_rectangle X + 0.75, Y + 0.75, Wd - 1.5, 48.5, 16.0
+		C.set_font font("Sans Bold", 15.0)
+		C.set_color P.Sub
+		C.write X + 16.0, Y + 15.0, "To"
+		C.set_font font("Sans", 16.0)
+		str Shown = look.fitted C, To, Wd - 120.0
+		if To.length > 0 {
+			C.set_color P.Text
+			C.write X + 52.0, Y + 14.0, Shown
+		} else {
+			C.set_color P.Sub
+			C.write X + 52.0, Y + 14.0, "A name or a number"
+		}
+		if Typing == "to" {
+			C.set_color P.Accent
+			C.fill_rectangle X + 53.0 + (To.length > 0 ? C.text_width(Shown) : 0.0), Y + 12.0, 1.5, 24.0
+		}
+		add_zone X, Y, Wd, 50.0, "to", 0, ""
+		int Part = C.part "entry", "To: a name or a number", X, Y, Wd, 50.0
+		if To.length > 0 {
+			C.part_detail Part, To
+		}
+		Y += 62.0
+		// (a number typed: to it)
+		if looks_like_number To {
+			C.set_color P.Accent
+			C.fill_round_rectangle X, Y, Wd, 52.0, 16.0
+			C.set_color P.OnAccent
+			C.set_font font("Sans Bold", 15.0)
+			str Words = "Text " + To.trim
+			C.write X + 18.0, Y + 16.0, look.fitted(C, Words, Wd - 36.0)
+			add_zone X, Y, Wd, 52.0, "to number", 0, To.trim
+			C.part "button", Words, X, Y, Wd, 52.0
+			Y += 64.0
+		}
+		list messages.contact Fit = fitting
+		if Fit.length == 0 {
+			return
+		}
+		C.clip 0.0, Y, W, H - Y
+		double Rh = 64.0
+		double Top = Y
+		Y -= ListScroll
+		double Ch = (double)Fit.length * Rh + 12.0
+		draw_card X, Y, Wd, Ch, 22.0
+		for i in Fit.length {
+			double Ry = Y + 6.0 + (double)i * Rh
+			if Ry + Rh < Top || Ry > H {
+				continue
+			}
+			messages.contact Pc = Fit[i].copy
+			draw_avatar Pc.Name, Pc.Number, Pc.Photo, X + 14.0, Ry + 10.0, 44.0
+			C.set_font font("Sans Bold", 15.0)
+			C.set_color P.Text
+			C.write X + 72.0, Ry + 12.0, look.fitted(C, Pc.Name, Wd - 90.0)
+			C.set_font font("Sans", 13.0)
+			C.set_color P.Sub
+			C.write X + 72.0, Ry + 34.0, Pc.Number
+			add_zone X, Ry, Wd, Rh, "contact", (int)i, Pc.Number
+			C.part "button", Pc.Name + ", " + Pc.Number, X, Ry, Wd, Rh
+		}
+		C.unclip
+		double Most = Y + ListScroll + Ch + 40.0 - H
+		MostBack = Most > 0.0 ? Most : 0.0
+	}
+
+	bool looks_like_number const str &Text const {
+		str T = Text.trim.replace(" ", "").replace("-", "").replace("(", "").replace ")", ""
+		if T.starts_with "+" {
+			T = T[1 to]
+		}
+		return T.length >= 3 && T.is_int
+	}
+
+	// the contacts whose name or number has what's typed in it
+	list messages.contact fitting const {
+		list messages.contact Out
+		str Want = To.lower.trim
+		str Digits = To.replace(" ", "").replace "-", ""
+		for Pc in People {
+			bool Fits = Want.length == 0 || Pc.Name.lower.contains(Want) || Digits.length > 0 && Pc.Number.replace(" ", "").replace("-", "").contains(Digits)
+			if Fits {
+				Out.add Pc.copy
+			}
+		}
+		return Out
+	}
+
+	// ---- the colours
+	void draw_themes double W, double H {
+		C.set_color P.Shade
+		C.fill_rectangle 0.0, 0.0, W, H
+		Zones.clear
+		add_zone 0.0, 0.0, W, H, "away", 0, ""
+		double Cw = 260.0
+		double X = W - SIDE - Cw
+		double Y = TOP + 50.0
+		list str Names = {"Dark", "Light", "Follow desktop"}
+		list str Keys = {"dark", "light", "desktop"}
+		double Ch = 40.0 + 3.0 * 48.0 + 8.0
+		C.set_color P.Edge
+		C.fill_round_rectangle X, Y, Cw, Ch, 18.0
+		C.set_font font("Sans Bold", 12.0)
+		C.set_color P.Sub
+		C.write X + 16.0, Y + 14.0, "COLOURS"
+		for i in 3 {
+			double Ry = Y + 40.0 + (double)i * 48.0
+			bool On = Theme == Keys[i]
+			C.set_font font(On ? "Sans Bold" : "Sans", 15.0)
+			C.set_color On ? P.Accent.copy : P.Text.copy
+			C.write X + 16.0, Ry + 14.0, Names[i] + (On ? "  ✓" : "")
+			add_zone X, Ry, Cw, 48.0, "theme", (int)i, Keys[i]
+			C.part "menu item", Names[i] + (On ? ", chosen" : ""), X, Ry, Cw, 48.0
+		}
+	}
+
+	// ---- moving about
+
+	void open_convo const messages.conversation &Cv {
+		Thread = Cv.Thread
+		Number = Cv.Number.copy
+		Name = Cv.Name.copy
+		Photo = Cv.Photo.copy
+		Msgs = messages.in_thread Thread
+		Back = 0.0
+		Showing = 0
+		Draft = ""
+		set_typing ""
+		Screen = "thread"
+		tell "open " + Number + " " + Msgs.length.text
+	}
+
+	// a conversation with a number (its own, if there's one; else a new one)
+	void open_number const str &Num, const str &Who, const str &Pic {
+		int At = -1
+		for i in Convos.length {
+			if same_number Convos[i].Number, Num {
+				At = (int)i
+			}
+		}
+		if At >= 0 {
+			messages.conversation Cv = Convos[At].copy
+			open_convo Cv
+			return
+		}
+		Thread = 0
+		Number = Num.copy
+		Name = Who.copy
+		Photo = Pic.copy
+		Msgs.clear
+		Back = 0.0
+		Showing = 0
+		Draft = ""
+		Screen = "thread"
+		set_typing "draft"
+		tell "open " + Number + " new"
+	}
+
+	// two ways of writing a number the same (0400 111 222, +61400111222):
+	// their last nine digits
+	bool same_number const str &A, const str &B const {
+		str Ad = digits_of A
+		str Bd = digits_of B
+		long N = 9
+		if Ad.length < N || Bd.length < N {
+			return Ad == Bd
+		}
+		return Ad[Ad.length - N to] == Bd[Bd.length - N to]
+	}
+
+	str digits_of const str &S const {
+		str Out
+		for i in S.length {
+			str Ch = S[i to i]
+			if Ch.is_int {
+				Out += Ch
+			}
+		}
+		return Out
+	}
+
+	void find_thread {
+		for Cv in Convos {
+			if same_number Cv.Number, Number {
+				Thread = Cv.Thread
+				Msgs = messages.in_thread Thread
+				return
+			}
+		}
+	}
+
+	void go_list {
+		Screen = "list"
+		ListScroll = 0.0
+		set_typing ""
+		reload
+		tell "screen list, conversations " + Convos.length.text
+	}
+
+	void set_typing const str &Where {
+		Typing = Where.copy
+		C.set_typing Where.length > 0
+		if Where.length > 0 {
+			C.fresh_typing
+		}
+	}
+
+	void send_draft {
+		str Words = Draft.trim
+		if Words.length == 0 || Number.length == 0 {
+			return
+		}
+		if !messages.send(Number, Words) {
+			say_note "Couldn't send it"
+			return
+		}
+		tell "sent to " + Number + ": " + Words
+		Draft = ""
+		Back = 0.0
+		reload
+		if Thread == 0 {
+			find_thread
+		}
+		C.fresh_typing
+	}
+
+	// ---- taps
+
+	int zone_at double X, double Y const {
+		int Hit = -1
+		for i in Zones.length {
+			if X >= Zones[i].X && X < Zones[i].X + Zones[i].W && Y >= Zones[i].Y && Y < Zones[i].Y + Zones[i].H {
+				Hit = (int)i
+			}
+		}
+		return Hit
+	}
+
+	void clicked {
+		double Mx = (double)C.mouse_x
+		double My = (double)C.mouse_y
+		int Z = zone_at Mx, My
+		if Z < 0 {
+			return
+		}
+		zone Hit = Zones[Z].copy
+		tell "tap " + Hit.What
+		if ThemeOpen {
+			if Hit.What == "theme" {
+				Theme = Hit.Id.copy
+				P = palette_for Theme
+				settings.set "cabmessage", "theme", Theme
+			}
+			ThemeOpen = false
+			C.redraw
+			return
+		}
+		if Hit.What == "allow" {
+			if messages.ask {
+				check
+			}
+		} else if Hit.What == "themes" {
+			ThemeOpen = true
+		} else if Hit.What == "search" {
+			set_typing "search"
+		} else if Hit.What == "clear search" {
+			Search = ""
+			Found.clear
+			ListScroll = 0.0
+			C.fresh_typing
+		} else if Hit.What == "convo" {
+			messages.conversation Cv = Convos[Hit.N].copy
+			open_convo Cv
+		} else if Hit.What == "found" {
+			messages.message M = Found[Hit.N].copy
+			int At = -1
+			for i in Convos.length {
+				if Convos[i].Thread == M.Thread {
+					At = (int)i
+				}
+			}
+			if At >= 0 {
+				messages.conversation Cv = Convos[At].copy
+				open_convo Cv
+			}
+			scroll_to_message M.Id
+		} else if Hit.What == "new" {
+			Screen = "new"
+			To = ""
+			ListScroll = 0.0
+			People = messages.contacts
+			set_typing "to"
+			tell "screen new, contacts " + People.length.text
+		} else if Hit.What == "back" {
+			go_list
+		} else if Hit.What == "draft" {
+			set_typing "draft"
+		} else if Hit.What == "send" {
+			send_draft
+		} else if Hit.What == "to" {
+			set_typing "to"
+		} else if Hit.What == "to number" {
+			open_number Hit.Id, "", ""
+		} else if Hit.What == "contact" {
+			list messages.contact Fit = fitting
+			messages.contact Pc = Fit[Hit.N].copy
+			open_number Pc.Number, Pc.Name, Pc.Photo
+		} else if Hit.What == "message" {
+			// (tapped: the keyboard away, to read)
+			set_typing ""
+		}
+		C.redraw
+	}
+
+	// a message found: its conversation scrolled to show it (as it's
+	// drawn next, when where it is is known)
+	void scroll_to_message long Id {
+		Showing = Id
+		ShowPending = true
+		tell "showing " + Id.text
+	}
+
+	void held {
+		double Mx = (double)C.mouse_x
+		double My = (double)C.mouse_y
+		int Z = zone_at Mx, My
+		if Z < 0 {
+			return
+		}
+		if Zones[Z].What == "message" {
+			gui.set_clipboard Msgs[Zones[Z].N].Words
+			say_note "Copied"
+		}
+	}
+
+	// ---- a finger drawn up or down: what's shown, scrolled
+	void panned {
+		double Dy = C.pan_dy
+		if Screen == "thread" {
+			Back += Dy
+			Back = Back < 0.0 ? 0.0 : (Back > MostBack ? MostBack : Back)
+		} else {
+			ListScroll -= Dy
+			ListScroll = ListScroll < 0.0 ? 0.0 : (ListScroll > MostBack ? MostBack : ListScroll)
+		}
+		C.redraw
+	}
+
+	// ---- keys: Back (Escape), Enter, and what's typed
+
+	void keyed {
+		str K = key
+		if K == "escape" {
+			if ThemeOpen {
+				ThemeOpen = false
+			} else if Typing.length > 0 && Screen == "list" {
+				set_typing ""
+			} else if Screen == "thread" || Screen == "new" {
+				go_list
+			} else if Search.length > 0 {
+				Search = ""
+				Found.clear
+			}
+			C.redraw
+			return
+		}
+		if K == "enter" && Typing == "draft" && !gui.shift_held {
+			send_draft
+			C.redraw
+			return
+		}
+		if K == "enter" && Typing == "to" {
+			list messages.contact Fit = fitting
+			if looks_like_number To {
+				open_number To.trim, "", ""
+			} else if Fit.length > 0 {
+				messages.contact Pc = Fit[0].copy
+				open_number Pc.Number, Pc.Name, Pc.Photo
+			}
+			C.redraw
+			return
+		}
+		if K == "shift+enter" && Typing == "draft" || K == "enter" && Typing == "draft" {
+			type_in "\n"
+			return
+		}
+		if K == "backspace" {
+			rub_out
+			return
+		}
+		if K == "space" && Typing.length > 0 {
+			type_in " "
+			return
+		}
+		if K == "ctrl+v" && Typing.length > 0 {
+			type_in gui.clipboard
+			return
+		}
+		// (a phone's keyboard: a character at a time, as a key)
+		if Phone && one_character(K) {
+			if Typing.length == 0 && Screen == "list" {
+				set_typing "search"
+			}
+			type_in K
+		}
+	}
+
+	bool one_character const str &K const {
+		if K.length == 0 || K.length > 4 {
+			return false
+		}
+		// (a key's name is a word: "enter", "left"; a character's one)
+		if K.length > 1 && K.lower != K.upper {
+			return false
+		}
+		return !K.contains("+") || K == "+"
+	}
+
+	// a computer's keyboard: what's typed, as text
+	void typed_text_in {
+		str T = typed_text
+		if Typing.length == 0 {
+			if Screen == "list" {
+				set_typing "search"
+			} else if Screen == "thread" {
+				set_typing "draft"
+			} else if Screen == "new" {
+				set_typing "to"
+			} else {
+				return
+			}
+		}
+		type_in T
+	}
+
+	void type_in const str &Text {
+		if Typing == "search" {
+			Search += Text.replace "\n", " "
+			Found = messages.search Search
+			ListScroll = 0.0
+			tell "found " + Found.length.text
+		} else if Typing == "draft" {
+			Draft += Text
+		} else if Typing == "to" {
+			To += Text.replace "\n", " "
+			ListScroll = 0.0
+		}
+		C.redraw
+	}
+
+	void rub_out {
+		if Typing == "search" && Search.length > 0 {
+			Search = without_last Search
+			Found.clear
+			if Search.length > 0 {
+				Found = messages.search Search
+			}
+		} else if Typing == "draft" && Draft.length > 0 {
+			Draft = without_last Draft
+		} else if Typing == "to" && To.length > 0 {
+			To = without_last To
+		}
+		C.redraw
+	}
+
+	// a text, its last character gone (a whole one, not a byte of it)
+	str without_last const str &S const {
+		long End = S.length - 1
+		while End > 0 && S[End to End].length == 1 && is_continuation(S, End) {
+			End--
+		}
+		return End > 0 ? S[0 to End - 1] : ""
+	}
+
+	bool is_continuation const str &S, long At const {
+		// (a UTF-8 continuation byte: 10xxxxxx)
+		str B = S[At to At]
+		return B.length == 1 && B >= "\x80" && B < "\xc0"
+	}
+}
+
+int main int Argc, str Argv[] {
+	cabmessage M
+	M.run
+	return 0
+}
