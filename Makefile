@@ -10,7 +10,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.118.0 or newer (the messages library).
+# Needs Cabby 1.119.0 or newer (--app-sms, desktop.ask_default, messages.mark_read).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
@@ -24,7 +24,7 @@ cabmessage: $(SOURCES)
 apk: cabmessage.apk
 
 cabmessage.apk: $(SOURCES)
-	$(CABBY) -c src/cabmessage.cby --android --app-name CabMessage --app-id org.cabby.cabmessage -o $@
+	$(CABBY) -c src/cabmessage.cby --android --app-name CabMessage --app-id org.cabby.cabmessage --app-sms -o $@
 
 check:
 	$(CABBY) --check src/cabmessage.cby
