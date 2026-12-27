@@ -89,6 +89,16 @@ run "press 1 200 180; wait 100; key escape; wait 50; press 1 356 38; wait 50; $(
 said "asked to be the default: false" || fail "Make it CabMessage: asked"
 ok "a conversation's texts marked read; asked to be the phone's messages app"
 
+# held: a message's card, Delete (Ben's last); a conversation's, Delete
+# (Claire's, the second)
+fresh
+run "press 1 200 180; wait 100; hold 1 100 715; wait 50; $(shot held-message) press 1 200 712; wait 100; key escape; wait 100; hold 1 200 270; wait 50; $(shot held-convo) press 1 200 712; wait 100;"
+said "held message 1" || fail "a message held: its card"
+! grep -q "And bring the guitar" "$STORE" || fail "Delete: Ben's last message gone"
+said "held convo 1" || fail "a conversation held: its card"
+! awk -F'\t' '$3 == "0400777888"' "$STORE" | grep -q . || fail "Delete the conversation: Claire's gone"
+ok "a message held and deleted; a conversation held and deleted"
+
 # another app's "text this number" (smsto:): its conversation
 fresh
 CABBY_MESSAGES=$WORK/store CABBY_GUI_PHONE=390x844 CABBY_GUI_SCRIPT="wait 100; close" timeout 60 "$EXE" "smsto:%2B61400111222" >"$WORK/out" 2>&1 || fail "the window, smsto:"

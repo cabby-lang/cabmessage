@@ -16,6 +16,8 @@ adb wait-for-device
 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 adb shell settings put global hide_error_dialogs 1 2>/dev/null || true
 adb install -r "$APK" || exit 1
+# (the phone's emoji fonts, for the log: Cabby draws emoji from one)
+echo "--- emoji fonts: $(adb shell ls /system/fonts | grep -i emoji | tr '\r\n' '  ')"
 for p in READ_SMS SEND_SMS READ_CONTACTS; do
 	adb shell pm grant "$PKG" "android.permission.$p" || true
 done
