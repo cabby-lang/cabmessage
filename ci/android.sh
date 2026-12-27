@@ -23,7 +23,14 @@ for p in READ_SMS SEND_SMS READ_CONTACTS; do
 done
 # (a text, as if from someone: the phone's own messages app keeps it)
 adb emu sms send 5551234 "Hello from the emulator, are we still on for Thursday?"
-sleep 15
+# (waited for, till the phone's kept it: a set 15s wasn't always enough)
+n=0
+until adb shell content query --uri content://sms/inbox --projection body 2>/dev/null | grep -q Thursday; do
+	[ "$n" -lt 60 ] || { echo "(the emulator's text not kept after 120s)"; break; }
+	sleep 2
+	n=$((n + 1))
+done
+sleep 2
 adb logcat -c
 adb shell am start -W -n "$PKG/org.cabby.app.CabbyActivity" -e CABMESSAGE_TELL 1
 sleep 12
