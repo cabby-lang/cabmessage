@@ -10,7 +10,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.119.0 or newer (--app-sms, desktop.ask_default, messages.mark_read).
+# Needs Cabby 1.120.0 or newer (--app-sms, messages.delete, emoji on a phone).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local

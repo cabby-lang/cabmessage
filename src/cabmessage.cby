@@ -86,6 +86,8 @@ object cabmessage : gui.window {
 	str Note
 	long NoteAt
 	bool ThemeOpen
+	str HeldWhat               // a long press's card: "message" or "convo" ("": none)
+	int HeldN                  // which
 	str Opening              // an sms: address it was opened with
 
 	void build {
@@ -257,6 +259,9 @@ object cabmessage : gui.window {
 		}
 		if ThemeOpen {
 			draw_themes W, H
+		}
+		if HeldWhat.length > 0 {
+			draw_held W, H
 		}
 		if Note.length > 0 {
 			C.set_font font("Sans", 13.0)
@@ -972,6 +977,9 @@ object cabmessage : gui.window {
 		Typing = Where.copy
 		C.set_typing Where.length > 0
 		if Where.length > 0 {
+			// (the phone's keyboard: a capital where a sentence starts in a
+			// message; a person's name or a number in To)
+			C.set_input Where == "draft" ? "sentences" : (Where == "to" ? "name" : "text")
 			C.fresh_typing
 		}
 	}
@@ -1016,6 +1024,12 @@ object cabmessage : gui.window {
 		}
 		zone Hit = Zones[Z].copy
 		tell "tap " + Hit.What
+		if HeldWhat.length > 0 {
+			held_chosen Hit.What
+			HeldWhat = ""
+			C.redraw
+			return
+		}
 		if ThemeOpen {
 			if Hit.What == "theme" {
 				Theme = Hit.Id.copy
@@ -1100,9 +1114,80 @@ object cabmessage : gui.window {
 		if Z < 0 {
 			return
 		}
-		if Zones[Z].What == "message" {
-			gui.set_clipboard Msgs[Zones[Z].N].Words
+		// (a message, or a conversation in the list: a card of what can be
+		// done with it)
+		if Zones[Z].What == "message" || Zones[Z].What == "convo" {
+			HeldWhat = Zones[Z].What.copy
+			HeldN = Zones[Z].N
+			tell "held " + HeldWhat + " " + HeldN.text
+			C.redraw
+		}
+	}
+
+	// the card for what's held, at the foot over the rest: Copy and Delete
+	// for a message, Delete for a conversation; Cancel
+	void draw_held double W, double H {
+		C.set_color P.Shade
+		C.fill_rectangle 0.0, 0.0, W, H
+		Zones.clear
+		add_zone 0.0, 0.0, W, H, "held away", 0, ""
+		list str Words
+		list str Whats
+		str Title = ""
+		if HeldWhat == "message" && HeldN < Msgs.length {
+			Title = Msgs[HeldN].Words.replace "\n", " "
+			Words = {"Copy", "Delete"}
+			Whats = {"held copy", "held delete"}
+		} else if HeldWhat == "convo" && HeldN < Convos.length {
+			Title = Convos[HeldN].Name.length > 0 ? Convos[HeldN].Name.copy : Convos[HeldN].Number.copy
+			Words = {"Delete the conversation"}
+			Whats = {"held delete"}
+		}
+		Words.add "Cancel"
+		Whats.add "held away"
+		double Ch = 56.0 + 60.0 * (double)Words.length + 12.0
+		double X = SIDE
+		double Cw = W - SIDE * 2.0
+		double Y = H - 24.0 - Ch
+		draw_card X, Y, Cw, Ch, 24.0
+		C.set_font font("Sans", 15.0)
+		C.set_color P.Sub
+		C.write X + 20.0, Y + 20.0, look.fitted(C, Title, Cw - 40.0)
+		for i in Words.length {
+			double By = Y + 56.0 + 60.0 * (double)i
+			bool Danger = Whats[i] == "held delete"
+			C.set_color P.Field
+			C.fill_round_rectangle X + 12.0, By, Cw - 24.0, 52.0, 16.0
+			C.set_font font("Sans Bold", 17.0)
+			C.set_color Danger ? P.Danger.copy : P.Text.copy
+			C.write X + 28.0, By + 15.0, Words[i]
+			add_zone X + 12.0, By, Cw - 24.0, 52.0, Whats[i], 0, ""
+			C.part "button", Words[i], X + 12.0, By, Cw - 24.0, 52.0
+		}
+	}
+
+	void held_chosen const str &What {
+		if What == "held copy" && HeldWhat == "message" && HeldN < Msgs.length {
+			gui.set_clipboard Msgs[HeldN].Words
 			say_note "Copied"
+		} else if What == "held delete" {
+			// (only the phone's default messages app may take texts away)
+			bool Gone = false
+			if HeldWhat == "message" && HeldN < Msgs.length {
+				Gone = messages.delete Msgs[HeldN].Id
+			} else if HeldWhat == "convo" && HeldN < Convos.length {
+				Gone = messages.delete_thread Convos[HeldN].Thread
+			}
+			if Gone {
+				tell "deleted " + HeldWhat
+				reload
+				if HeldWhat == "convo" {
+					Screen = "list"
+				}
+				say_note HeldWhat == "message" ? "Deleted" : "Conversation deleted"
+			} else {
+				say_note "Only the phone's messages app can delete texts: ⋯, Make it CabMessage"
+			}
 		}
 	}
 
@@ -1124,7 +1209,9 @@ object cabmessage : gui.window {
 	void keyed {
 		str K = key
 		if K == "escape" {
-			if ThemeOpen {
+			if HeldWhat.length > 0 {
+				HeldWhat = ""
+			} else if ThemeOpen {
 				ThemeOpen = false
 			} else if Typing.length > 0 && Screen == "list" {
 				set_typing ""
@@ -1195,7 +1282,16 @@ object cabmessage : gui.window {
 	}
 
 	bool one_character const str &K const {
-		if K.length == 0 || K.length > 4 {
+		if K.length == 0 {
+			return false
+		}
+		// (anything past ASCII is typed: an emoji, of several characters
+		// too (a skin tone, a family), a letter with an accent; keys' names
+		// are words)
+		if ((int)K[0] & 255) >= 128 {
+			return true
+		}
+		if K.length > 4 {
 			return false
 		}
 		// (a key's name is a word: "enter", "left"; a character's one)
