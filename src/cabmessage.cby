@@ -21,6 +21,7 @@
 
 use gui
 use messages
+use desktop
 use settings
 use look
 use dates
@@ -85,6 +86,7 @@ object cabmessage : gui.window {
 	str Note
 	long NoteAt
 	bool ThemeOpen
+	str Opening              // an sms: address it was opened with
 
 	void build {
 		set_title "CabMessage"
@@ -114,6 +116,32 @@ object cabmessage : gui.window {
 			reload
 		}
 		tell "screen " + Screen + ", conversations " + Convos.length.text
+		if Opening.length > 0 && Screen == "list" {
+			str A = Opening.copy
+			write_to A
+		}
+	}
+
+	// an sms: or smsto: address (another app's "text this number"): its conversation
+	void write_to const str &Address {
+		long Colon = Address.find ":"
+		if Colon < 0 {
+			return
+		}
+		str Scheme = Address[0 to Colon].lower
+		if Scheme != "sms:" && Scheme != "smsto:" && Scheme != "mms:" && Scheme != "mmsto:" {
+			return
+		}
+		str Num = Address[Colon + 1 to].replace("%2B", "+").replace "%20", ""
+		long Q = Num.find "?"
+		if Q >= 0 {
+			Num = Q > 0 ? Num[0 to Q - 1] : ""
+		}
+		Num = Num.split(",")[0].trim
+		if Num.length > 0 {
+			open_number Num, "", ""
+			tell "write to " + Num
+		}
 	}
 
 	void tell const str &Words {
@@ -130,6 +158,13 @@ object cabmessage : gui.window {
 		CheckedAt = gui.now_ms
 		if Screen == "thread" && Thread != 0 {
 			Msgs = messages.in_thread Thread
+			// (a text come while it's open: read)
+			for M in Msgs {
+				if !M.Mine && !M.Read {
+					messages.mark_read Thread
+					break
+				}
+			}
 		}
 		if Search.length > 0 {
 			Found = messages.search Search
@@ -168,6 +203,11 @@ object cabmessage : gui.window {
 	void tick {
 		if gui.now_ms - CheckedAt > CHECK_MS {
 			check
+		}
+		str Opened = desktop.next_opened
+		if Opened.length > 0 && Screen != "allow" {
+			write_to Opened
+			C.redraw
 		}
 		if Note.length > 0 && gui.now_ms - NoteAt > 2200 {
 			Note = ""
@@ -808,7 +848,7 @@ object cabmessage : gui.window {
 		double Y = TOP + 50.0
 		list str Names = {"Dark", "Light", "Follow desktop"}
 		list str Keys = {"dark", "light", "desktop"}
-		double Ch = 40.0 + 3.0 * 48.0 + 8.0
+		double Ch = 40.0 + 3.0 * 48.0 + 8.0 + 72.0
 		C.set_color P.Edge
 		C.fill_round_rectangle X, Y, Cw, Ch, 18.0
 		C.set_font font("Sans Bold", 12.0)
@@ -823,6 +863,22 @@ object cabmessage : gui.window {
 			add_zone X, Ry, Cw, 48.0, "theme", (int)i, Keys[i]
 			C.part "menu item", Names[i] + (On ? ", chosen" : ""), X, Ry, Cw, 48.0
 		}
+		// the phone's default messages app: this one, or asked to be
+		double Dy = Y + 40.0 + 3.0 * 48.0 + 8.0
+		C.set_color P.Card
+		C.fill_rectangle X + 16.0, Dy, Cw - 32.0, 1.0
+		bool Is = desktop.is_default "sms"
+		C.set_font font("Sans Bold", 12.0)
+		C.set_color P.Sub
+		C.write X + 16.0, Dy + 12.0, "THE PHONE'S MESSAGES APP"
+		C.set_font font(Is ? "Sans" : "Sans Bold", 15.0)
+		C.set_color Is ? P.Text.copy : P.Accent.copy
+		str Words = Is ? "CabMessage  ✓" : "Make it CabMessage"
+		C.write X + 16.0, Dy + 38.0, Words
+		if !Is {
+			add_zone X, Dy + 28.0, Cw, 40.0, "default", 0, ""
+			C.part "menu item", "Make CabMessage the phone's messages app", X, Dy + 28.0, Cw, 40.0
+		}
 	}
 
 	// ---- moving about
@@ -833,6 +889,9 @@ object cabmessage : gui.window {
 		Name = Cv.Name.copy
 		Photo = Cv.Photo.copy
 		Msgs = messages.in_thread Thread
+		if Cv.Unread > 0 {
+			messages.mark_read Thread
+		}
 		Back = 0.0
 		Showing = 0
 		Draft = ""
@@ -962,6 +1021,8 @@ object cabmessage : gui.window {
 				Theme = Hit.Id.copy
 				P = palette_for Theme
 				settings.set "cabmessage", "theme", Theme
+			} else if Hit.What == "default" {
+				tell "asked to be the default: " + desktop.ask_default("sms").text
 			}
 			ThemeOpen = false
 			C.redraw
@@ -1209,6 +1270,10 @@ object cabmessage : gui.window {
 
 int main int Argc, str Argv[] {
 	cabmessage M
+	// (a text to write, from another app: sms:NUMBER, smsto:NUMBER)
+	if Argc > 1 {
+		M.Opening = Argv[1].copy
+	}
 	M.run
 	return 0
 }

@@ -81,6 +81,20 @@ run "press 1 356 38; wait 50; press 1 300 176; wait 50; $(shot light)"
 grep -q "theme light" "$XDG_CONFIG_HOME/cabmessage/settings" 2>/dev/null || fail "light colours kept"
 ok "the colours, light, kept"
 
+# opened, a conversation's texts marked read (Ben's two); the phone's
+# messages app offered (it isn't the default), from the colours' card
+fresh
+run "press 1 200 180; wait 100; key escape; wait 50; press 1 356 38; wait 50; $(shot default-offered) press 1 250 300; wait 50;"
+! awk -F'\t' '$3 == "+61400333444" && $6 != "1" && $7 != "1"' "$STORE" | grep -q . || fail "Ben's texts marked read: $(grep 333444 "$STORE")"
+said "asked to be the default: false" || fail "Make it CabMessage: asked"
+ok "a conversation's texts marked read; asked to be the phone's messages app"
+
+# another app's "text this number" (smsto:): its conversation
+fresh
+CABBY_MESSAGES=$WORK/store CABBY_GUI_PHONE=390x844 CABBY_GUI_SCRIPT="wait 100; close" timeout 60 "$EXE" "smsto:%2B61400111222" >"$WORK/out" 2>&1 || fail "the window, smsto:"
+said "write to +61400111222" && said "open +61400111222 3" || fail "smsto: Anna's conversation"
+ok "smsto: a number's conversation"
+
 # on a computer: what's typed comes as text (Shift and all)
 fresh
 CABBY_MESSAGES=$WORK/store CABBY_GUI_SCRIPT="wait 100; text Dinner; wait 100; close" timeout 60 "$EXE" >"$WORK/out" 2>&1 || fail "the window, on a computer"

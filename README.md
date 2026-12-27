@@ -2,7 +2,7 @@
 
 A phone's text messages, in [Cabby](https://github.com/cabby-lang/cabby), in Cabpatch's look (the colours and cards of Cabpatch Home).
 
-It's a companion to the phone's own messages app (Google Messages, say): that one stays the phone's default, so it still receives texts first, notifies you of them, and does picture messages and Google's chat features (RCS). CabMessage reads your texts from the phone and sends texts, which Android keeps with the rest. Later it can grow into the phone's default messages app.
+It can be the phone's **default messages app**. Tap **⋯**, then **Make it CabMessage**, and Android asks you. As the default, it receives your texts first, keeps them, and shows a notification for each one (tap it to open CabMessage). Other apps' "text this number" links open it, and it can answer a call you turn down with a text. Picture messages (MMS) and Google's chat features (RCS) aren't fetched yet, so if you rely on those, keep Google Messages as the default. CabMessage still reads and sends your texts as a companion app.
 
 ## Using it
 
@@ -18,7 +18,7 @@ The first time, it asks to read and send SMS and to read your contacts (their na
 
 ## Building it
 
-It needs Cabby 1.118.0 or newer (the messages library).
+It needs Cabby 1.119.0 or newer (`--app-sms`, which lets it be the default).
 
 ```sh
 make apk                     # cabmessage.apk: put it on the phone
