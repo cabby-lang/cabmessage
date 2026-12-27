@@ -53,7 +53,7 @@ ok "the arrow keys and Enter"
 
 # Anna's (the third): a text written with a phone's keys, and sent
 fresh
-run "press 1 200 300; wait 100; press 1 150 800; key S; key e; key e; key space; key y; key o; key u; key !; wait 50; $(shot draft) press 1 350 800; wait 100; $(shot sent)"
+run "press 1 200 360; wait 100; press 1 150 800; key S; key e; key e; key space; key y; key o; key u; key !; wait 50; $(shot draft) press 1 350 800; wait 100; $(shot sent)"
 said "sent to +61400111222: See you!" || fail "sent to Anna"
 grep -q "	1	+61400111222	See you!	" "$STORE" || fail "kept in her conversation: $(tail -1 "$STORE")"
 ok "a text written and sent, into its conversation"
