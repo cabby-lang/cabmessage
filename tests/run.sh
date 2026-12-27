@@ -1,0 +1,96 @@
+#!/bin/sh
+# CabMessage's tests: its window run by a script with no screen, as a phone
+# (CABBY_GUI_PHONE) and as a computer, on pretend texts (CABBY_MESSAGES:
+# tests/store, copied afresh for each run):
+#
+#   the conversations, newest first, the unread one first; one opened, a
+#   text written (a phone's keys) and sent, into it; messages found by
+#   their words, one tapped, its conversation shown at it; a new one to a
+#   contact found by their name, its first text sent, and a new
+#   conversation; the colours, light, kept; on a computer, typing as
+#   text; and with no texts to read, its Allow.
+#
+#   tests/run.sh ./cabmessage [where-to-put-the-pictures]
+set -u
+EXE=${1:-./cabmessage}
+case $EXE in /*) ;; *) EXE=$PWD/$EXE ;; esac
+SHOTS=${2:-}
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+fails=0
+fail() { echo "FAIL: $*"; echo "--- what it said"; cat "$WORK/out"; fails=$((fails + 1)); }
+ok() { echo "ok   $*"; }
+shot() { [ -n "$SHOTS" ] && echo "shot $SHOTS/$1.png;" || true; }
+said() { grep -qx -- "$1" "$WORK/out"; }
+export CABMESSAGE_TELL=1 LANG=C.UTF-8 SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
+export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share"
+mkdir -p "$HOME"
+# (the pretend texts, as they were, for a run: their times from now)
+fresh() {
+	rm -rf "$WORK/store"
+	mkdir -p "$WORK/store"
+	NOW=$(date +%s)
+	awk -F'\t' -v now="$NOW" 'BEGIN { OFS = "\t" } { $5 = now - $5; print }' "$HERE/store/messages.tsv" >"$WORK/store/messages.tsv"
+	cp "$HERE/store/contacts.tsv" "$WORK/store/contacts.tsv"
+}
+STORE=$WORK/store/messages.tsv
+run() { CABBY_MESSAGES=$WORK/store CABBY_GUI_PHONE=390x844 CABBY_GUI_SCRIPT="wait 100; $1 close" timeout 60 "$EXE" >"$WORK/out" 2>&1 || fail "the window: $1"; }
+
+# the conversations: Ben's first (two unread, two hours ago), then Claire's,
+# Anna's and a number's; Ben's opened
+fresh
+run "$(shot list) press 1 200 180; wait 100; $(shot ben)"
+said "screen list, conversations 4" || fail "four conversations"
+said "open +61400333444 2" || fail "the first: Ben's, with its two messages"
+ok "the conversations, newest first; the first opened"
+
+# the arrow keys: the second chosen, and opened with Enter (a phone's, too)
+fresh
+run "key down; key down; key enter; wait 100;"
+said "chosen 1" && said "open 0400777888 2" || fail "Down twice, Enter: Claire's"
+ok "the arrow keys and Enter"
+
+# Anna's (the third): a text written with a phone's keys, and sent
+fresh
+run "press 1 200 300; wait 100; press 1 150 800; key S; key e; key e; key space; key y; key o; key u; key !; wait 50; $(shot draft) press 1 350 800; wait 100; $(shot sent)"
+said "sent to +61400111222: See you!" || fail "sent to Anna"
+grep -q "	1	+61400111222	See you!	" "$STORE" || fail "kept in her conversation: $(tail -1 "$STORE")"
+ok "a text written and sent, into its conversation"
+
+# found by their words: "guit", Ben's message; tapped, his conversation at it
+fresh
+run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"
+said "found 1" || fail "'guit': one message"
+said "open +61400333444 2" && said "showing 5" || fail "the message found, tapped: Ben's conversation, at it"
+ok "messages found by their words; one shown in its conversation"
+
+# a new one: +, "Da" (Dad), his contact tapped, the first text sent: a new
+# conversation, at the top
+fresh
+run "press 1 345 783; wait 100; key D; key a; wait 50; $(shot new) press 1 200 140; wait 100; key H; key i; press 1 350 800; wait 100; key escape; wait 200; $(shot list-after)"
+said "screen new, contacts 4" || fail "+: the contacts"
+said "open +61411222333 new" || fail "Dad, tapped: a new conversation"
+said "sent to +61411222333: Hi" || fail "its first text sent"
+said "screen list, conversations 5" || fail "a fifth conversation"
+ok "a new one: a contact found by name, the first text sent"
+
+# the colours: light, and kept
+fresh
+run "press 1 356 38; wait 50; press 1 300 176; wait 50; $(shot light)"
+grep -q "theme light" "$XDG_CONFIG_HOME/cabmessage/settings" 2>/dev/null || fail "light colours kept"
+ok "the colours, light, kept"
+
+# on a computer: what's typed comes as text (Shift and all)
+fresh
+CABBY_MESSAGES=$WORK/store CABBY_GUI_SCRIPT="wait 100; text Dinner; wait 100; close" timeout 60 "$EXE" >"$WORK/out" 2>&1 || fail "the window, on a computer"
+said "found 1" || fail "on a computer, typing: found"
+ok "on a computer: typed, found"
+
+# no texts to read (a computer with none pretended): Allow
+env -u CABBY_MESSAGES CABBY_GUI_PHONE=390x844 CABBY_GUI_SCRIPT="wait 100; $(shot allow) close" timeout 60 "$EXE" >"$WORK/out" 2>&1 || fail "the window, with no texts"
+said "screen allow, conversations 0" || fail "Allow, with no texts to read"
+ok "no texts to read: Allow"
+
+[ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
+[ $fails -eq 0 ]

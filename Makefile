@@ -1,0 +1,46 @@
+# CabMessage: a phone's text messages, in Cabby.
+#
+#   make            cabmessage, compiled (on a computer: pretend texts, from
+#                   $CABBY_MESSAGES; the messages library says how)
+#   make check      type- and ownership-check it, and its style
+#   make test       its tests (tests/run.sh): its window run by a script with
+#                   no screen, on pretend texts
+#   make apk        cabmessage.apk, the Android app (Cabby's android/README.md
+#                   says what that needs)
+#   make install    into $(PREFIX)/bin, with a .desktop file
+#   make uninstall  takes them out again
+#
+# Needs Cabby 1.118.0 or newer (the messages library).
+
+CABBY   ?= cabby
+PREFIX  ?= /usr/local
+SOURCES := $(wildcard src/*.cby)
+
+all: cabmessage
+
+cabmessage: $(SOURCES)
+	$(CABBY) -c src/cabmessage.cby -o $@
+
+apk: cabmessage.apk
+
+cabmessage.apk: $(SOURCES)
+	$(CABBY) -c src/cabmessage.cby --android --app-name CabMessage --app-id org.cabby.cabmessage -o $@
+
+check:
+	$(CABBY) --check src/cabmessage.cby
+	$(CABBY) --style $(SOURCES)
+
+test: cabmessage
+	tests/run.sh ./cabmessage
+
+install: cabmessage
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/share/applications $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
+	install -m 755 cabmessage $(DESTDIR)$(PREFIX)/bin/cabmessage
+	install -m 644 cabmessage.desktop $(DESTDIR)$(PREFIX)/share/applications/cabmessage.desktop
+	install -m 644 data/cabmessage.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/cabmessage.svg
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/cabmessage $(DESTDIR)$(PREFIX)/share/applications/cabmessage.desktop \
+		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/cabmessage.svg
+
+.PHONY: all apk check test install uninstall

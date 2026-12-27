@@ -12,6 +12,7 @@ It's a companion to the phone's own messages app (Google Messages, say): that on
 - **+**, at the bottom: a new message. Type a name or a number in **To**; tap a contact that fits, or **Text** the number typed.
 - **⋯**, at the top: the colours, dark, light or the desktop's (the look file Cabsettings sets).
 - **Back** goes back to the conversations.
+- **Keys**: Up and Down choose a conversation, and Enter opens it; Escape goes back.
 
 The first time, it asks to read and send SMS and to read your contacts (their names and photos). Its settings are kept in `~/.config/cabmessage/settings`.
 
