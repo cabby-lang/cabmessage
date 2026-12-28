@@ -76,6 +76,13 @@ done
 said "message lines 6, showing 5" || fail "six lines: the last five"
 ok "a message of one to six lines: each line shows (up to five)"
 
+# six lines, the first out of sight: a finger drawn down the message
+# scrolls it back to its first line; a tap at its start, a word there
+fresh
+run "press 1 200 360; wait 100; press 1 150 800; $W $W $W $W $W $W $W $W $W $W $W $W wait 50; point 1 200 760; pan 1 0 120; wait 50; $(shot lines-scrolled) press 1 34 700; key Y; key o; key space; wait 50; press 1 350 790; wait 100"
+grep -q "^sent to +61400111222: Yo Words and more" "$WORK/out" || fail "the message scrolled to its first line, a word put at its start ($(grep -E 'sent|lines' "$WORK/out" | tail -3))"
+ok "a message longer than shows: scrolled by a finger, its first line reached"
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"

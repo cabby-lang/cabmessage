@@ -36,6 +36,15 @@ const double ROW_H = 90.0        // a conversation in the list
 const double AVATAR = 54.0
 const long CHECK_MS = 1500       // how often the texts are looked at for a change
 
+// a message, laid out (its lines, its bubble's size, its day): kept, not
+// laid out again as each letter's typed
+struct laid {
+	list str Lines
+	double Bh
+	double Bw
+	str Day
+}
+
 struct zone {
 	double X
 	double Y
@@ -70,9 +79,17 @@ object cabmessage : gui.window {
 	str Name
 	str Photo
 	list messages.message Msgs
+	list laid Laid               // (Msgs laid out, at LaidW; for LaidKey: their count, the last's id, the day)
+	double LaidW
+	str LaidKey
 	double Back                  // how far it's scrolled back from its newest
 	double MostBack
 	str ToldLines            // (what was last told of the message's lines)
+	double DraftTop          // (where the message's box was last drawn, and how tall)
+	double DraftH
+	long PannedAt
+	bool PanInDraft
+	double DraftPan
 	look.text_box DraftBox   // the text being written, over several lines
 	long Showing                 // a message found, scrolled to (its id; 0: none)
 	bool ShowPending
@@ -331,6 +348,35 @@ object cabmessage : gui.window {
 	}
 
 	// a day, as the conversation says it between its messages
+	// the messages laid out, Max wide: again only when they, the width or
+	// the day have changed (a conversation of thousands, laid out again
+	// for each letter typed, made typing slow)
+	void lay_out_messages double Max {
+		str Key = Msgs.length.text + " " + (Msgs.length > 0 ? Msgs[Msgs.length - 1].Id.text + " " + Msgs[Msgs.length - 1].How + " " + Msgs[0].Id.text : "") + " " + dates.today.format("yyyy-mm-dd")
+		if Key == LaidKey && Max == LaidW && Laid.length == Msgs.length {
+			return
+		}
+		LaidKey = Key.copy
+		LaidW = Max
+		Laid.clear
+		C.set_font font("Sans", 19.0)
+		for i in Msgs.length {
+			laid L
+			str Words = Msgs[i].Words.copy
+			long When = Msgs[i].When
+			L.Lines = wrapped Words, Max - 32.0
+			L.Bh = 25.0 * (double)L.Lines.length + 22.0
+			double Bw = 0.0
+			for Line in L.Lines {
+				double Lw = C.text_width Line
+				Bw = Lw > Bw ? Lw : Bw
+			}
+			L.Bw = Bw + 32.0
+			L.Day = day_text When
+			Laid.add L
+		}
+	}
+
 	str day_text long Secs const {
 		date_time T = ((moment)(Secs * 1000000000)).local
 		long Days = dates.today - T.date
@@ -595,6 +641,8 @@ object cabmessage : gui.window {
 		int Shown = Rows > 5 ? 5 : Rows
 		double Fh = DraftBox.Size * 1.35 * (double)(Shown < 1 ? 1 : Shown) + 28.0
 		double Fy = H - 14.0 - Fh
+		DraftTop = Fy
+		DraftH = Fh
 		// the bar at the top
 		double Bar = TOP + 56.0
 		// the messages, newest at the foot
@@ -607,17 +655,13 @@ object cabmessage : gui.window {
 		str Day = ""
 		long i = (long)Msgs.length - 1
 		double Lowest = Y
+		lay_out_messages Max
 		while i >= 0 {
 			messages.message M = Msgs[i].copy
 			C.set_font font("Sans", 19.0)
-			list str Ls = wrapped M.Words, Max - 32.0
-			double Bh = 25.0 * (double)Ls.length + 22.0
-			double Bw = 0.0
-			for L in Ls {
-				double Lw = C.text_width L
-				Bw = Lw > Bw ? Lw : Bw
-			}
-			Bw += 32.0
+			list str Ls = Laid[i].Lines.copy
+			double Bh = Laid[i].Bh
+			double Bw = Laid[i].Bw
 			// (under a message of yours: how it went, unless it's sent)
 			bool Said = M.Mine && M.How != "sent"
 			double Under = Said ? 21.0 : 0.0
@@ -662,8 +706,8 @@ object cabmessage : gui.window {
 				C.part_detail Part, ((moment)(M.When * 1000000000)).local.format("dddd d mmmm, h:mm")
 			}
 			// (a new day, above it: the day)
-			str D = day_text M.When
-			bool NewDay = i == 0 || day_text(Msgs[i - 1].When) != D
+			str D = Laid[i].Day.copy
+			bool NewDay = i == 0 || Laid[i - 1].Day != D
 			if NewDay {
 				Y -= 34.0
 				if Y + 34.0 > Top && Y < Foot {
@@ -1193,6 +1237,28 @@ object cabmessage : gui.window {
 	// ---- a finger drawn up or down: what's shown, scrolled
 	void panned {
 		double Dy = C.pan_dy
+		// (a finger drawn up or down the message being written, longer than
+		// shows: its lines scrolled, a line for each line's height)
+		long Now = gui.now_ms
+		if Now - PannedAt > 150 {
+			PanInDraft = Screen == "thread" && (double)C.mouse_y >= DraftTop && (double)C.mouse_y < DraftTop + DraftH
+			DraftPan = 0.0
+		}
+		PannedAt = Now
+		if PanInDraft {
+			DraftPan -= Dy
+			double Lh = DraftBox.Size * 1.35
+			while DraftPan > Lh / 2.0 {
+				DraftBox.scroll 1
+				DraftPan -= Lh
+			}
+			while DraftPan < -Lh / 2.0 {
+				DraftBox.scroll -1
+				DraftPan += Lh
+			}
+			C.redraw
+			return
+		}
 		if Screen == "thread" {
 			Back += Dy
 			Back = Back < 0.0 ? 0.0 : (Back > MostBack ? MostBack : Back)
