@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Cabby, and its runtime for Android
         run: |
-          sudo apt-get update && sudo apt-get install -y clang libffi-dev pkg-config python3-pil
+          sudo apt-get update && sudo apt-get install -y clang libffi-dev pkg-config python3-pil python3-cryptography
           git clone --depth 1 --branch "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" https://github.com/cabby-lang/cabby /opt/cabby ||
             git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
           make -C /opt/cabby -j"$(nproc)" cabby
