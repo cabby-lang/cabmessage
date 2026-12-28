@@ -83,6 +83,17 @@ run "press 1 200 360; wait 100; press 1 150 800; $W $W $W $W $W $W $W $W $W $W $
 grep -q "^sent to +61400111222: Yo Words and more" "$WORK/out" || fail "the message scrolled to its first line, a word put at its start ($(grep -E 'sent|lines' "$WORK/out" | tail -3))"
 ok "a message longer than shows: scrolled by a finger, its first line reached"
 
+# a long press on the message being written: the word there chosen, and a
+# bar above it (Cut, Copy, Paste, Select all); Copy, then Paste at its end;
+# Select all, Cut: nothing left
+fresh
+run "press 1 200 360; wait 100; press 1 150 800; key H; key i; key space; key t; key h; key e; key r; key e; wait 50; hold 1 40 795; wait 50; $(shot edit-bar) press 1 110 740; wait 50; key end; key space; hold 1 250 800; wait 50; $(shot edit-bar-paste) press 1 50 740; wait 50; hold 1 250 800; wait 50; press 1 305 740; wait 50; press 1 40 740; wait 50"
+said "edit bar" || fail "a long press on the message: its bar"
+said "copy: Hi there" || fail "Copy: the word chosen copied ($(grep -E 'edit|copy|paste|cut|chose' "$WORK/out" | tail -5))"
+said "paste: Hi there Hi" || fail "Paste, at its end"
+grep -q "^chose all" "$WORK/out" && grep -qx "cut: " "$WORK/out" || fail "Select all, then Cut: nothing left ($(grep -E 'edit|copy|paste|cut|chose' "$WORK/out" | tail -5))"
+ok "a long press on the message: a word chosen; Cut, Copy, Paste and Select all"
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"
