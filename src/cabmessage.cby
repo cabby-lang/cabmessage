@@ -1158,6 +1158,7 @@ object cabmessage : gui.window {
 			C.redraw
 			return
 		}
+		bool HadBar = EditBar
 		EditBar = false
 		if HeldWhat.length > 0 {
 			held_chosen Hit.What
@@ -1216,8 +1217,20 @@ object cabmessage : gui.window {
 		} else if Hit.What == "back" {
 			go_list
 		} else if Hit.What == "draft" {
+			// (a tap on the caret, where it already is: its bar, Paste and
+			// Select all, as a phone's own boxes do; again: put away)
+			bool Was = Typing == "draft"
+			long Before = DraftBox.Caret
 			set_typing "draft"
 			DraftBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
+			long A = 0
+			long B = 0
+			if Was && DraftBox.Caret == Before && !DraftBox.chosen(A, B) && C.clicks < 2 {
+				EditBar = !HadBar
+				if EditBar {
+					tell "edit bar"
+				}
+			}
 		} else if Hit.What == "send" {
 			send_draft
 		} else if Hit.What == "to" {

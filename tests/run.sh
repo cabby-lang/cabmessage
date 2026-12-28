@@ -94,6 +94,12 @@ said "paste: Hi there Hi" || fail "Paste, at its end"
 grep -q "^chose all" "$WORK/out" && grep -qx "cut: " "$WORK/out" || fail "Select all, then Cut: nothing left ($(grep -E 'edit|copy|paste|cut|chose' "$WORK/out" | tail -5))"
 ok "a long press on the message: a word chosen; Cut, Copy, Paste and Select all"
 
+# a tap on the caret, where it is: its bar (Paste, Select all); Paste there
+fresh
+run "press 1 200 360; wait 100; press 1 150 800; key Y; key o; key space; key a; key b; key c; hold 1 40 795; wait 50; press 1 110 740; wait 50; press 1 250 800; wait 50; press 1 250 800; wait 50; $(shot caret-bar) press 1 50 740; wait 50"
+grep -q "^paste: Yo abcYo" "$WORK/out" || fail "a tap on the caret: its bar, and Paste there ($(grep -E 'edit|copy|paste|tap' "$WORK/out" | tail -5))"
+ok "a tap on the caret: its bar, Paste there"
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"
