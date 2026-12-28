@@ -24,7 +24,7 @@ cabmessage: $(SOURCES)
 apk: cabmessage.apk
 
 cabmessage.apk: $(SOURCES)
-	$(CABBY) -c src/cabmessage.cby --android --app-name CabMessage --app-id org.cabby.cabmessage --app-sms -o $@
+	$(CABBY) -c src/cabmessage.cby --android --app-name CabMessage --app-id org.cabby.cabmessage --app-sms --app-link -o $@
 
 check:
 	$(CABBY) --check src/cabmessage.cby

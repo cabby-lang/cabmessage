@@ -21,6 +21,7 @@
 
 use gui
 use messages
+use phonelink
 use desktop
 use settings
 use look
@@ -104,6 +105,13 @@ object cabmessage : gui.window {
 	str Note
 	long NoteAt
 	bool ThemeOpen
+	// linking a computer (on the phone) or a phone (on a computer)
+	phonelink.status Link         // (the phone's link, as last asked)
+	long LinkAt
+	str LinkAddress               // (a computer's: what's typed)
+	str LinkCode
+	str LinkProblem
+	bool LinkDown                 // (a computer's: the phone linked isn't answering)
 	str HeldWhat               // a long press's card: "message" or "convo" ("": none)
 	bool EditBar               // the message's Cut, Copy, Paste, Select all, above it (a long press on it)
 	int HeldN                  // which
@@ -134,6 +142,16 @@ object cabmessage : gui.window {
 		on_focus focused
 		every time.milliseconds(250), tick
 		Screen = messages.allowed ? "list" : "allow"
+		// (a computer: the phone linked to it, over the Wi-Fi; none yet,
+		// linked first; out of reach, said)
+		if !Phone && !shell.has("CABBY_MESSAGES") {
+			if !phonelink.linked {
+				open_link
+			} else {
+				LinkDown = !phonelink.reachable
+				Screen = "list"
+			}
+		}
 		if Screen == "list" {
 			reload
 		}
@@ -209,10 +227,30 @@ object cabmessage : gui.window {
 			}
 			return
 		}
+		if Screen == "link" {
+			return
+		}
+		// (a computer: the phone linked, in reach or not)
+		if !Phone && phonelink.linked && !shell.has("CABBY_MESSAGES") {
+			bool Down = !phonelink.reachable
+			if Down != LinkDown {
+				LinkDown = Down
+				C.redraw
+			}
+			if Down {
+				CheckedAt = gui.now_ms
+				return
+			}
+		}
 		long Now = messages.changes
 		CheckedAt = gui.now_ms
 		if Now != Changes {
+			list messages.conversation Before = Convos.copy
 			reload
+			// (a computer's: a text come to the phone, told of here)
+			if !Phone {
+				tell_new Before
+			}
 			// (a new one's first text sent: its thread, found)
 			if Screen == "thread" && Thread == 0 {
 				find_thread
@@ -222,9 +260,38 @@ object cabmessage : gui.window {
 		}
 	}
 
+	// (texts come since: a notification each, on a computer)
+	void tell_new const list messages.conversation &Before {
+		list str Told
+		for Cv in Convos {
+			long Was = 0
+			for B in Before {
+				if B.Thread == Cv.Thread {
+					Was = B.When
+				}
+			}
+			if Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 && Before.length > 0 {
+				desktop.notify Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last
+				Told.add Cv.Number.copy
+			}
+		}
+		for N in Told {
+			tell "notified " + N
+		}
+	}
+
 	void tick {
 		if gui.now_ms - CheckedAt > CHECK_MS {
 			check
+		}
+		// (the phone's link, while it's shown: a computer linked, said)
+		if Phone && Screen == "link" && gui.now_ms - LinkAt > 1000 {
+			LinkAt = gui.now_ms
+			phonelink.status Was = Link.copy
+			Link = phonelink.now
+			if Link.Computer != Was.Computer || Link.Code != Was.Code || Link.On != Was.On {
+				C.redraw
+			}
 		}
 		str Opened = desktop.next_opened
 		if Opened.length > 0 && Screen != "allow" {
@@ -270,6 +337,8 @@ object cabmessage : gui.window {
 		C.fill_rectangle 0.0, 0.0, W, H
 		if Screen == "allow" {
 			draw_allow W, H
+		} else if Screen == "link" {
+			draw_link W, H
 		} else if Screen == "list" {
 			draw_list W, H
 		} else if Screen == "thread" {
@@ -465,6 +534,12 @@ object cabmessage : gui.window {
 		C.set_color P.Text
 		C.write X + 6.0, TOP + 8.0, "Messages"
 		draw_round_button W - SIDE - 40.0, TOP + 4.0, 40.0, "M5 12h.01 M12 12h.01 M19 12h.01", ThemeOpen, "themes", "Colours"
+		// (a computer's: the phone linked isn't answering)
+		if LinkDown {
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Danger
+			C.write X + 6.0, TOP + 40.0, look.fitted(C, "Your phone isn't answering: same Wi-Fi? Its link on?", Wd - 12.0)
+		}
 		// the box to find messages in
 		double Sy = TOP + 56.0
 		C.set_color P.Card
@@ -982,7 +1057,7 @@ object cabmessage : gui.window {
 		double Y = TOP + 50.0
 		list str Names = {"Dark", "Light", "Follow desktop"}
 		list str Keys = {"dark", "light", "desktop"}
-		double Ch = 40.0 + 3.0 * 48.0 + 8.0 + 72.0
+		double Ch = 40.0 + 3.0 * 48.0 + 8.0 + 72.0 + (Phone ? 72.0 : 0.0)
 		C.set_color P.Edge
 		C.fill_round_rectangle X, Y, Cw, Ch, 18.0
 		C.set_font font("Sans Bold", 12.0)
@@ -1002,6 +1077,19 @@ object cabmessage : gui.window {
 		C.set_color P.Card
 		C.fill_rectangle X + 16.0, Dy, Cw - 32.0, 1.0
 		bool Is = desktop.is_default "sms"
+		// (a computer: the phone linked to it, instead)
+		if !Phone {
+			C.set_font font("Sans Bold", 12.0)
+			C.set_color P.Sub
+			C.write X + 16.0, Dy + 12.0, "THE PHONE"
+			bool Linked = phonelink.linked
+			C.set_font font("Sans Bold", 15.0)
+			C.set_color P.Accent
+			C.write X + 16.0, Dy + 38.0, Linked ? "Unlink " + phonelink.phone_name : "Link your phone"
+			add_zone X, Dy + 28.0, Cw, 40.0, Linked ? "unlink" : "link", 0, ""
+			C.part "menu item", Linked ? "Unlink the phone" : "Link your phone", X, Dy + 28.0, Cw, 40.0
+			return
+		}
 		C.set_font font("Sans Bold", 12.0)
 		C.set_color P.Sub
 		C.write X + 16.0, Dy + 12.0, "THE PHONE'S MESSAGES APP"
@@ -1013,6 +1101,18 @@ object cabmessage : gui.window {
 			add_zone X, Dy + 28.0, Cw, 40.0, "default", 0, ""
 			C.part "menu item", "Make CabMessage the phone's messages app", X, Dy + 28.0, Cw, 40.0
 		}
+		// (the phone: a computer linked to it, over the Wi-Fi)
+		double Ly = Dy + 72.0
+		C.set_color P.Card
+		C.fill_rectangle X + 16.0, Ly, Cw - 32.0, 1.0
+		C.set_font font("Sans Bold", 12.0)
+		C.set_color P.Sub
+		C.write X + 16.0, Ly + 12.0, "YOUR COMPUTER"
+		C.set_font font("Sans Bold", 15.0)
+		C.set_color P.Accent
+		C.write X + 16.0, Ly + 38.0, "Link a computer"
+		add_zone X, Ly + 28.0, Cw, 40.0, "link", 0, ""
+		C.part "menu item", "Link a computer", X, Ly + 28.0, Cw, 40.0
 	}
 
 	// ---- moving about
@@ -1091,6 +1191,151 @@ object cabmessage : gui.window {
 				return
 			}
 		}
+	}
+
+	// ---- linking: a computer (on the phone), or the phone (on a computer)
+
+	void open_link {
+		Screen = "link"
+		LinkProblem = ""
+		set_typing ""
+		if Phone {
+			// (on, and a code to type, unless a computer's linked already)
+			Link = phonelink.now
+			if !Link.On {
+				phonelink.start
+			}
+			if Link.Computer.length == 0 {
+				phonelink.new_code
+			}
+			Link = phonelink.now
+			LinkAt = gui.now_ms
+			tell "linking: " + Link.Address + " " + Link.Code
+		} else {
+			LinkAddress = phonelink.phone_address
+			LinkCode = ""
+			set_typing LinkAddress.length > 0 ? "code" : "address"
+		}
+	}
+
+	void join_phone {
+		LinkProblem = phonelink.join LinkAddress, LinkCode
+		tell "join: " + (LinkProblem.length > 0 ? LinkProblem : "linked to " + phonelink.phone_name)
+		if LinkProblem.length == 0 {
+			LinkDown = false
+			say_note "Linked to " + phonelink.phone_name
+			go_list
+		}
+	}
+
+	void draw_link double W, double H {
+		double X = SIDE
+		double Wd = W - SIDE * 2.0
+		if Phone || phonelink.linked {
+			C.set_color P.Text
+			C.set_line_width 2.5
+			C.path SIDE + 4.0, TOP + 12.0, 1.0, "M15 6l-6 6 6 6"
+			add_zone 0.0, TOP, 56.0, 48.0, "back", 0, ""
+			C.part "button", "Back", 0.0, TOP, 56.0, 48.0
+		}
+		C.set_font font("Sans Bold", 22.0)
+		C.set_color P.Text
+		C.write Phone || phonelink.linked ? SIDE + 44.0 : SIDE + 6.0, TOP + 10.0, Phone ? "Link a computer" : "Link your phone"
+		double Y = TOP + 70.0
+		C.set_font font("Sans", 16.0)
+		C.set_color P.Sub
+		str Says = Phone ? "Your texts and calls on your computer, over your Wi-Fi: open CabMessage or CabCall on it, and type these:" : "Your phone's texts and calls here, over your Wi-Fi. On your phone, open CabMessage, tap ⋯, then Link a computer, and type what it shows:"
+		for L in wrapped Says, Wd {
+			C.write X, Y, L
+			Y += 24.0
+		}
+		Y += 16.0
+		if Phone {
+			draw_card X, Y, Wd, 196.0, 22.0
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Sub
+			C.write X + 22.0, Y + 20.0, "ADDRESS"
+			C.set_font font("Sans Bold", 28.0)
+			C.set_color P.Text
+			C.write X + 22.0, Y + 42.0, Link.Address.length > 0 ? Link.Address : "Not on a Wi-Fi"
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Sub
+			C.write X + 22.0, Y + 104.0, Link.Computer.length > 0 && Link.Code.length == 0 ? "LINKED" : "CODE"
+			C.set_font font("Sans Bold", 28.0)
+			C.set_color Link.Code.length > 0 ? P.Accent.copy : P.Text.copy
+			str Shown = Link.Code.length == 9 ? Link.Code[0 to 2] + " " + Link.Code[3 to 5] + " " + Link.Code[6 to 8] : (Link.Computer.length > 0 ? Link.Computer + "  ✓" : "—")
+			C.write X + 22.0, Y + 126.0, look.fitted(C, Shown, Wd - 44.0)
+			Y += 216.0
+			if !Link.On {
+				C.set_font font("Sans", 15.0)
+				C.set_color P.Danger
+				C.write X, Y, "The link is off"
+				Y += 30.0
+			}
+			list str Words = {"New code", Link.On ? "Turn the link off" : "Turn the link on"}
+			list str Whats = {"link code", Link.On ? "link off" : "link on"}
+			if Link.Computer.length > 0 {
+				Words.add "Forget " + Link.Computer
+				Whats.add "link forget"
+			}
+			for i in Words.length {
+				C.set_color P.Card
+				C.fill_round_rectangle X, Y, Wd, 56.0, 18.0
+				C.set_font font("Sans Bold", 17.0)
+				C.set_color Whats[i] == "link forget" ? P.Danger.copy : P.Text.copy
+				C.write X + 20.0, Y + 16.0, Words[i]
+				add_zone X, Y, Wd, 56.0, Whats[i], 0, ""
+				C.part "button", Words[i], X, Y, Wd, 56.0
+				Y += 66.0
+			}
+			return
+		}
+		// (a computer's: the phone's address and its code, typed)
+		list str Labels = {"Its address", "Its code"}
+		list str Keys = {"address", "code"}
+		list str Hints = {"192.168.1.23", "123 456 789"}
+		for i in 2 {
+			str Value = i == 0 ? LinkAddress.copy : LinkCode.copy
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Sub
+			C.write X, Y, Labels[i]
+			Y += 24.0
+			C.set_color P.Card
+			C.fill_round_rectangle X, Y, Wd, 50.0, 16.0
+			bool On = Typing == Keys[i]
+			C.set_color On ? P.Accent.copy : P.Edge.copy
+			C.set_line_width 1.5
+			C.round_rectangle X + 0.75, Y + 0.75, Wd - 1.5, 48.5, 16.0
+			C.set_font font("Sans", 18.0)
+			C.set_color Value.length > 0 ? P.Text.copy : P.Sub.copy
+			str Shown = Value.length > 0 ? Value.copy : Hints[i].copy
+			C.write X + 16.0, Y + 13.0, Shown
+			if On {
+				C.set_color P.Accent
+				C.fill_rectangle X + 17.0 + (Value.length > 0 ? C.text_width(Value) : 0.0), Y + 12.0, 2.0, 26.0
+			}
+			add_zone X, Y, Wd, 50.0, "link field", 0, Keys[i]
+			C.part "entry", Labels[i], X, Y, Wd, 50.0
+			Y += 66.0
+		}
+		if LinkProblem.length > 0 {
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Danger
+			str Problem = LinkProblem.copy
+			for L in wrapped Problem, Wd {
+				C.write X, Y, L
+				Y += 20.0
+			}
+			Y += 8.0
+		}
+		C.set_font font("Sans Bold", 17.0)
+		double Bw = C.text_width("Link") + 56.0
+		C.set_color P.Accent
+		C.fill_round_rectangle X, Y, Bw, 50.0, 18.0
+		C.set_color P.OnAccent
+		C.write X + 28.0, Y + 14.0, "Link"
+		add_zone X, Y, Bw, 50.0, "link go", 0, ""
+		C.part "button", "Link", X, Y, Bw, 50.0
 	}
 
 	void go_list {
@@ -1173,6 +1418,12 @@ object cabmessage : gui.window {
 				settings.set "cabmessage", "theme", Theme
 			} else if Hit.What == "default" {
 				tell "asked to be the default: " + desktop.ask_default("sms").text
+			} else if Hit.What == "link" {
+				open_link
+			} else if Hit.What == "unlink" {
+				phonelink.forget
+				tell "unlinked"
+				open_link
 			}
 			ThemeOpen = false
 			C.redraw
@@ -1216,6 +1467,23 @@ object cabmessage : gui.window {
 			tell "screen new, contacts " + People.length.text
 		} else if Hit.What == "back" {
 			go_list
+		} else if Hit.What == "link field" {
+			set_typing Hit.Id
+		} else if Hit.What == "link go" {
+			join_phone
+		} else if Hit.What == "link code" {
+			Link.Code = phonelink.new_code
+			tell "code " + Link.Code
+		} else if Hit.What == "link off" {
+			phonelink.stop
+			Link = phonelink.now
+			tell "link off"
+		} else if Hit.What == "link on" {
+			phonelink.start
+			Link = phonelink.now
+		} else if Hit.What == "link forget" {
+			phonelink.forget_computer
+			Link = phonelink.now
 		} else if Hit.What == "draft" {
 			// (a tap on the caret, where it already is: its bar, Paste and
 			// Select all, as a phone's own boxes do; again: put away)
@@ -1396,11 +1664,21 @@ object cabmessage : gui.window {
 				ThemeOpen = false
 			} else if Typing.length > 0 && Screen == "list" {
 				set_typing ""
-			} else if Screen == "thread" || Screen == "new" {
+			} else if Screen == "thread" || Screen == "new" || Screen == "link" && (Phone || phonelink.linked) {
 				go_list
 			} else if Search.length > 0 {
 				Search = ""
 				Found.clear
+			}
+			C.redraw
+			return
+		}
+		// (linking a phone: Enter links, Tab goes from one box to the other)
+		if Screen == "link" && (Typing == "address" || Typing == "code") {
+			if K == "enter" {
+				join_phone
+			} else if K == "tab" || K == "shift+tab" {
+				set_typing Typing == "address" ? "code" : "address"
 			}
 			C.redraw
 			return
@@ -1523,6 +1801,10 @@ object cabmessage : gui.window {
 		} else if Typing == "to" {
 			To += Text.replace "\n", " "
 			ListScroll = 0.0
+		} else if Typing == "address" {
+			LinkAddress += Text.replace("\n", "").trim
+		} else if Typing == "code" {
+			LinkCode += Text.replace("\n", "").trim
 		}
 		C.redraw
 	}
@@ -1538,6 +1820,10 @@ object cabmessage : gui.window {
 			DraftBox.key "backspace"
 		} else if Typing == "to" && To.length > 0 {
 			To = without_last To
+		} else if Typing == "address" && LinkAddress.length > 0 {
+			LinkAddress = without_last LinkAddress
+		} else if Typing == "code" && LinkCode.length > 0 {
+			LinkCode = without_last LinkCode
 		}
 		C.redraw
 	}

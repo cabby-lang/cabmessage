@@ -100,6 +100,26 @@ run "press 1 200 360; wait 100; press 1 150 800; key Y; key o; key space; key a;
 grep -q "^paste: Yo abcYo" "$WORK/out" || fail "a tap on the caret: its bar, and Paste there ($(grep -E 'edit|copy|paste|tap' "$WORK/out" | tail -5))"
 ok "a tap on the caret: its bar, Paste there"
 
+# on a computer, with no pretend texts: a phone linked over the Wi-Fi (a
+# pretend one here, on 127.0.0.1), its address and code typed; then its
+# conversations, a text sent through it, and one come told of
+if python3 -c "import cryptography" 2>/dev/null; then
+	python3 "$HERE/fakephone.py" 123456789 "$WORK/phone.log" &
+	PHONE=$!
+	sleep 1
+	(unset CABBY_MESSAGES; CABBY_GUI_SCRIPT="wait 100; $(shot link) text 127.0.0.1; key tab; text 123456789; key enter; wait 100; $(shot linked) close" timeout 60 "$EXE" >"$WORK/out" 2>&1) || fail "linking: the window"
+	said "screen link, conversations 0" || fail "linking: a computer with no phone linked starts at Link your phone ($(head -3 "$WORK/out"))"
+	said "join: linked to Fake Phone" || fail "linking: address and code typed, linked ($(grep -E 'join|screen' "$WORK/out"))"
+	said "screen list, conversations 1" || fail "linking: the phone's conversations ($(grep screen "$WORK/out"))"
+	(unset CABBY_MESSAGES; CABBY_GUI_SCRIPT="wait 100; press 1 200 196; wait 100; text Hi; key enter; pause 1500; wait 3000; close" timeout 60 "$EXE" >"$WORK/out" 2>&1) || fail "linked: the window"
+	grep -q "^sms send	+61400111222	Hi" "$WORK/phone.log" || fail "linked: a text sent through the phone ($(tail -3 "$WORK/phone.log"))"
+	said "notified +61400111222" || fail "linked: Anna's answer told of ($(tail -4 "$WORK/out"))"
+	kill $PHONE 2>/dev/null
+	ok "on a computer: a phone linked (address and code), its texts read, one sent through it, an answer told of"
+else
+	echo "skip a phone linked (python3's cryptography isn't here, for a pretend phone)"
+fi
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"

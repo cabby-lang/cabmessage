@@ -18,7 +18,19 @@ The first time, it asks to read and send SMS and to read your contacts (their na
 
 ## Building it
 
-It needs Cabby 1.123.1 or newer (the message box's caret moved by a tap; a phone's letters shown as they're typed).
+It needs Cabby 1.127.0 or newer (a computer linked to the phone, over the Wi-Fi).
+
+## On a computer
+
+CabMessage on a computer shows the texts on your phone, over your Wi-Fi.
+On the phone, open CabMessage, tap ⋯, then **Link a computer**: it shows its
+address and a code. Type both into CabMessage on the computer, and click
+**Link**. The phone keeps a small notification while the link is on (that's
+what lets it answer while CabMessage is closed there); the texts never go
+through anyone's server, and what goes across your Wi-Fi is locked with a key
+only the two of them have. A text come to the phone is told of on the
+computer while CabMessage is open there. **Unlink**, in ⋯ on the computer,
+or **Forget**, on the phone, ends it.
 
 ```sh
 make apk                     # cabmessage.apk: put it on the phone
