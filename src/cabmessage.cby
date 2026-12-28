@@ -105,6 +105,7 @@ object cabmessage : gui.window {
 	long NoteAt
 	bool ThemeOpen
 	str HeldWhat               // a long press's card: "message" or "convo" ("": none)
+	bool EditBar               // the message's Cut, Copy, Paste, Select all, above it (a long press on it)
 	int HeldN                  // which
 	str Opening              // an sms: address it was opened with
 
@@ -777,6 +778,92 @@ object cabmessage : gui.window {
 		}
 		// Send
 		draw_round_button W - SIDE - 50.0, Fy + Fh - 50.0 + 2.0, 50.0, "M5 12h14 M13 6l6 6-6 6", DraftBox.Text.trim.length > 0, "send", "Send"
+		// (a long press on it, or words chosen in it on a phone: Cut, Copy,
+		// Paste, Select all, in a bar above it)
+		long A = 0
+		long B = 0
+		bool Some = DraftBox.chosen A, B
+		if Typing == "draft" && (EditBar || Phone && Some) {
+			draw_edit_bar Fy, Some
+		}
+	}
+
+	void draw_edit_bar double Fy, bool Some {
+		list str Words
+		list str Whats
+		if Some {
+			Words = {"Cut", "Copy", "Paste", "Select all"}
+			Whats = {"edit cut", "edit copy", "edit paste", "edit all"}
+		} else {
+			Words = {"Paste", "Select all"}
+			Whats = {"edit paste", "edit all"}
+		}
+		C.set_font font("Sans Bold", 16.0)
+		double Bw = 0.0
+		for Wd in Words {
+			Bw += C.text_width(Wd) + 36.0
+		}
+		double Bh = 52.0
+		double X = SIDE
+		double Y = Fy - Bh - 10.0
+		draw_card X, Y, Bw, Bh, 26.0
+		double Bx = X
+		for i in Words.length {
+			double Iw = C.text_width(Words[i]) + 36.0
+			C.set_color P.Text
+			C.write Bx + 18.0, Y + 15.0, Words[i]
+			if i > 0 {
+				C.set_color P.Edge
+				C.fill_rectangle Bx, Y + 12.0, 1.0, Bh - 24.0
+			}
+			add_zone Bx, Y, Iw, Bh, Whats[i], 0, ""
+			C.part "button", Words[i], Bx, Y, Iw, Bh
+			Bx += Iw
+		}
+	}
+
+	// a choice in the message's bar: Cut, Copy, Paste, Select all
+	void edit_chosen const str &What {
+		if What == "edit all" {
+			DraftBox.choose_all
+			tell "chose all"
+			return
+		}
+		EditBar = false
+		if What == "edit copy" {
+			DraftBox.key "ctrl+c"
+			say_note "Copied"
+		} else if What == "edit cut" {
+			DraftBox.key "ctrl+x"
+		} else if What == "edit paste" {
+			DraftBox.key "ctrl+v"
+		}
+		tell What.replace("edit ", "") + ": " + DraftBox.Text
+		// (the box's words changed by it, not the keyboard: it starts again
+		// on them, so what's typed next isn't garbled)
+		C.fresh_typing
+	}
+
+	// the word at the caret chosen (a long press on it)
+	void choose_word {
+		str T = DraftBox.Text.copy
+		long At = DraftBox.Caret
+		long From = At
+		long To = At
+		while From > 0 && word_letter(T[From - 1]) {
+			From--
+		}
+		while To < T.length && word_letter(T[To]) {
+			To++
+		}
+		if To > From {
+			DraftBox.Anchor = From
+			DraftBox.Caret = To
+		}
+	}
+
+	bool word_letter char Ch {
+		return Ch != ' ' && Ch != '\n' && Ch != '\t' && Ch != ',' && Ch != '.' && Ch != '!' && Ch != '?' && Ch != ';' && Ch != ':'
 	}
 
 	// ---- a new one: To, and the contacts that fit
@@ -1066,6 +1153,12 @@ object cabmessage : gui.window {
 		}
 		zone Hit = Zones[Z].copy
 		tell "tap " + Hit.What
+		if Hit.What.starts_with "edit " {
+			edit_chosen Hit.What
+			C.redraw
+			return
+		}
+		EditBar = false
 		if HeldWhat.length > 0 {
 			held_chosen Hit.What
 			HeldWhat = ""
@@ -1159,6 +1252,16 @@ object cabmessage : gui.window {
 		}
 		// (a message, or a conversation in the list: a card of what can be
 		// done with it)
+		// (the message being written: the word there chosen, and its bar)
+		if Zones[Z].What == "draft" {
+			set_typing "draft"
+			DraftBox.press Mx, My, 1
+			choose_word
+			EditBar = true
+			tell "edit bar"
+			C.redraw
+			return
+		}
 		if Zones[Z].What == "message" || Zones[Z].What == "convo" {
 			HeldWhat = Zones[Z].What.copy
 			HeldN = Zones[Z].N
