@@ -65,6 +65,17 @@ run "press 1 200 360; wait 100; press 1 150 800; key S; key e; key e; key space;
 said "sent to +61400111222: Oh See youZ!" || fail "the caret tapped to the start, then Left from the end"
 ok "the caret moved, by a tap and by the arrows"
 
+# a message of one line, then two, three... six: every line shows, up to
+# five (the box grows), then the last five (at two lines its first hid)
+fresh
+W="key W; key o; key r; key d; key s; key space; key a; key n; key d; key space; key m; key o; key r; key e; key space;"
+run "press 1 200 360; wait 100; press 1 150 800; $W wait 50; $W $W wait 50; $W $W wait 50; $W $W wait 50; $W $W wait 50; $W $W wait 50; $W $W wait 50; $(shot lines)"
+for n in 1 2 3 4 5; do
+	said "message lines $n, showing $n" || fail "a message of $n lines, all showing"
+done
+said "message lines 6, showing 5" || fail "six lines: the last five"
+ok "a message of one to six lines: each line shows (up to five)"
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"

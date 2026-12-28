@@ -10,7 +10,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.123.0 or newer (a message's caret moved; a phone's letters as they're typed).
+# Needs Cabby 1.123.1 or newer (a message's caret moved; a phone's letters as they're typed).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
