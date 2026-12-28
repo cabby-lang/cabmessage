@@ -72,7 +72,7 @@ object cabmessage : gui.window {
 	list messages.message Msgs
 	double Back                  // how far it's scrolled back from its newest
 	double MostBack
-	str Draft
+	look.text_box DraftBox   // the text being written, over several lines
 	long Showing                 // a message found, scrolled to (its id; 0: none)
 	bool ShowPending
 
@@ -101,6 +101,7 @@ object cabmessage : gui.window {
 		C = add_canvas 0, 0
 		C.on_draw draw
 		C.on_click clicked
+		C.on_mouse_move moved
 		C.on_pan panned
 		C.on_hold held
 		C.set_description "CabMessage"
@@ -587,10 +588,11 @@ object cabmessage : gui.window {
 		// its foot: the box to write in, and Send
 		C.set_font font("Sans", 18.0)
 		double Fw = W - SIDE * 2.0 - 60.0
-		str Text = Draft.copy
-		list str Lines = wrapped Text, Fw - 32.0
-		int Shown = (int)Lines.length > 5 ? 5 : (int)Lines.length
-		double Fh = 26.0 * (double)(Shown < 1 ? 1 : Shown) + 28.0
+		DraftBox.Wrap = true
+		DraftBox.Size = 18.0
+		int Rows = DraftBox.rows_for C, Fw - 32.0
+		int Shown = Rows > 5 ? 5 : Rows
+		double Fh = DraftBox.Size * 1.35 * (double)(Shown < 1 ? 1 : Shown) + 28.0
 		double Fy = H - 14.0 - Fh
 		// the bar at the top
 		double Bar = TOP + 56.0
@@ -709,32 +711,21 @@ object cabmessage : gui.window {
 		C.set_line_width 1.5
 		C.round_rectangle SIDE + 0.75, Fy + 0.75, Fw - 1.5, Fh - 1.5, 22.0
 		C.set_font font("Sans", 18.0)
-		if Draft.length == 0 {
+		if DraftBox.Text.length == 0 {
 			C.set_color P.Sub
 			C.write SIDE + 16.0, Fy + 14.0, "Text message"
-			if Typing == "draft" {
-				C.set_color P.Accent
-				C.fill_rectangle SIDE + 16.0, Fy + 12.0, 1.5, 26.0
-			}
-		} else {
-			C.set_color P.Text
-			int From = (int)Lines.length - Shown
-			for k in Shown {
-				C.write SIDE + 16.0, Fy + 14.0 + 26.0 * (double)k, Lines[From + (int)k]
-			}
-			if Typing == "draft" {
-				str LastLine = Lines[Lines.length - 1].copy
-				C.set_color P.Accent
-				C.fill_rectangle SIDE + 17.0 + C.text_width(LastLine), Fy + 12.0 + 26.0 * (double)(Shown - 1), 1.5, 26.0
-			}
 		}
+		// (its words, what's chosen in them, and the caret, put where it's
+		// tapped; Up and Down a line)
+		DraftBox.Ink = P.Text.copy
+		DraftBox.draw C, SIDE + 16.0, Fy + 14.0, Fw - 32.0, Fh - 28.0, Typing == "draft"
 		add_zone SIDE, Fy, Fw, Fh, "draft", 0, ""
 		int DraftPart = C.part "entry", "Text message", SIDE, Fy, Fw, Fh
-		if Draft.length > 0 {
-			C.part_detail DraftPart, Draft
+		if DraftBox.Text.length > 0 {
+			C.part_detail DraftPart, DraftBox.Text
 		}
 		// Send
-		draw_round_button W - SIDE - 50.0, Fy + Fh - 50.0 + 2.0, 50.0, "M5 12h14 M13 6l6 6-6 6", Draft.trim.length > 0, "send", "Send"
+		draw_round_button W - SIDE - 50.0, Fy + Fh - 50.0 + 2.0, 50.0, "M5 12h14 M13 6l6 6-6 6", DraftBox.Text.trim.length > 0, "send", "Send"
 	}
 
 	// ---- a new one: To, and the contacts that fit
@@ -899,7 +890,7 @@ object cabmessage : gui.window {
 		}
 		Back = 0.0
 		Showing = 0
-		Draft = ""
+		DraftBox.set ""
 		set_typing ""
 		Screen = "thread"
 		tell "open " + Number + " " + Msgs.length.text
@@ -925,7 +916,7 @@ object cabmessage : gui.window {
 		Msgs.clear
 		Back = 0.0
 		Showing = 0
-		Draft = ""
+		DraftBox.set ""
 		Screen = "thread"
 		set_typing "draft"
 		tell "open " + Number + " new"
@@ -985,7 +976,7 @@ object cabmessage : gui.window {
 	}
 
 	void send_draft {
-		str Words = Draft.trim
+		str Words = DraftBox.Text.trim
 		if Words.length == 0 || Number.length == 0 {
 			return
 		}
@@ -994,7 +985,7 @@ object cabmessage : gui.window {
 			return
 		}
 		tell "sent to " + Number + ": " + Words
-		Draft = ""
+		DraftBox.set ""
 		Back = 0.0
 		reload
 		if Thread == 0 {
@@ -1082,6 +1073,7 @@ object cabmessage : gui.window {
 			go_list
 		} else if Hit.What == "draft" {
 			set_typing "draft"
+			DraftBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
 		} else if Hit.What == "send" {
 			send_draft
 		} else if Hit.What == "to" {
@@ -1262,6 +1254,12 @@ object cabmessage : gui.window {
 			rub_out
 			return
 		}
+		// (the message's own keys: the arrows, Up and Down a line, Shift
+		// choosing, Delete, Ctrl+A, C, X, V)
+		if Typing == "draft" && !one_character(K) && DraftBox.key(K) {
+			C.redraw
+			return
+		}
 		if K == "space" && Typing.length > 0 {
 			type_in " "
 			return
@@ -1301,6 +1299,13 @@ object cabmessage : gui.window {
 		return !K.contains("+") || K == "+"
 	}
 
+	// the mouse dragged across the message being written: chosen
+	void moved {
+		if Typing == "draft" && DraftBox.drag_to((double)C.mouse_x, (double)C.mouse_y) {
+			C.redraw
+		}
+	}
+
 	// a computer's keyboard: what's typed, as text
 	void typed_text_in {
 		str T = typed_text
@@ -1325,7 +1330,7 @@ object cabmessage : gui.window {
 			ListScroll = 0.0
 			tell "found " + Found.length.text
 		} else if Typing == "draft" {
-			Draft += Text
+			DraftBox.insert Text
 		} else if Typing == "to" {
 			To += Text.replace "\n", " "
 			ListScroll = 0.0
@@ -1340,8 +1345,8 @@ object cabmessage : gui.window {
 			if Search.length > 0 {
 				Found = messages.search Search
 			}
-		} else if Typing == "draft" && Draft.length > 0 {
-			Draft = without_last Draft
+		} else if Typing == "draft" {
+			DraftBox.key "backspace"
 		} else if Typing == "to" && To.length > 0 {
 			To = without_last To
 		}
