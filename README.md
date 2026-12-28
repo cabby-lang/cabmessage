@@ -18,7 +18,7 @@ The first time, it asks to read and send SMS and to read your contacts (their na
 
 ## Building it
 
-It needs Cabby 1.127.0 or newer (a computer linked to the phone, over the Wi-Fi).
+It needs Cabby 1.127.1 or newer (a phone linked over the Wi-Fi, found again when its address changes).
 
 ## On a computer
 
@@ -31,6 +31,16 @@ through anyone's server, and what goes across your Wi-Fi is locked with a key
 only the two of them have. A text come to the phone is told of on the
 computer while CabMessage is open there. **Unlink**, in ⋯ on the computer,
 or **Forget**, on the phone, ends it.
+
+With CabMessage closed, it can still tell you of texts and calls: on the
+computer, tap ⋯, then **Tell me of texts and calls when closed**. That
+starts `cabmessage --watch` in the background, now and each time you log
+in (as a service of yours, with systemd), and notifications come to your
+desktop's notification centre as a text arrives or the phone rings. The
+same item turns it off.
+
+If the phone gets a new address from your router, CabMessage finds it on
+the network by itself (only your linked phone can answer it).
 
 ```sh
 make apk                     # cabmessage.apk: put it on the phone

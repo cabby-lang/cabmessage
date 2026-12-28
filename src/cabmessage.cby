@@ -30,6 +30,7 @@ use time
 use math
 use shell
 use local looks
+use local watch
 
 const double TOP = 14.0
 const double SIDE = 14.0
@@ -130,6 +131,7 @@ object cabmessage : gui.window {
 		C.on_click clicked
 		C.on_mouse_move moved
 		C.on_pan panned
+		C.on_wheel wheeled
 		C.on_hold held
 		C.set_description "CabMessage"
 		on_key keyed
@@ -270,7 +272,8 @@ object cabmessage : gui.window {
 					Was = B.When
 				}
 			}
-			if Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 && Before.length > 0 {
+			// (told of by CabMessage in the background, if it's on: not twice)
+			if Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 && Before.length > 0 && !watch.on {
 				desktop.notify Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last
 				Told.add Cv.Number.copy
 			}
@@ -1057,7 +1060,7 @@ object cabmessage : gui.window {
 		double Y = TOP + 50.0
 		list str Names = {"Dark", "Light", "Follow desktop"}
 		list str Keys = {"dark", "light", "desktop"}
-		double Ch = 40.0 + 3.0 * 48.0 + 8.0 + 72.0 + (Phone ? 72.0 : 0.0)
+		double Ch = 40.0 + 3.0 * 48.0 + 8.0 + 72.0 + (Phone ? 72.0 : (phonelink.linked ? 44.0 : 0.0))
 		C.set_color P.Edge
 		C.fill_round_rectangle X, Y, Cw, Ch, 18.0
 		C.set_font font("Sans Bold", 12.0)
@@ -1088,6 +1091,21 @@ object cabmessage : gui.window {
 			C.write X + 16.0, Dy + 38.0, Linked ? "Unlink " + phonelink.phone_name : "Link your phone"
 			add_zone X, Dy + 28.0, Cw, 40.0, Linked ? "unlink" : "link", 0, ""
 			C.part "menu item", Linked ? "Unlink the phone" : "Link your phone", X, Dy + 28.0, Cw, 40.0
+			// (and told of texts and calls with CabMessage closed)
+			if Linked {
+				bool On = watch.on
+				C.set_font font("Sans", 15.0)
+				C.set_color P.Text
+				str Words = "Tell me of texts and calls when closed"
+				C.write X + 16.0, Dy + 84.0, look.fitted(C, Words, Cw - 60.0)
+				if On {
+					C.set_color P.Accent
+					C.write X + Cw - 34.0, Dy + 84.0, "✓"
+				}
+				add_zone X, Dy + 72.0, Cw, 40.0, "watch", 0, ""
+				int Part = C.part "menu item", Words, X, Dy + 72.0, Cw, 40.0
+				C.part_detail Part, On ? "On" : "Off"
+			}
 			return
 		}
 		C.set_font font("Sans Bold", 12.0)
@@ -1420,6 +1438,11 @@ object cabmessage : gui.window {
 				tell "asked to be the default: " + desktop.ask_default("sms").text
 			} else if Hit.What == "link" {
 				open_link
+			} else if Hit.What == "watch" {
+				bool On = !watch.on
+				bool Went = watch.set On
+				tell "watch " + (On ? "on" : "off") + (Went ? "" : ", not started")
+				say_note On ? (Went ? "Texts and calls told of when it's closed" : "Couldn't start it in the background") : "Not told of when it's closed"
 			} else if Hit.What == "unlink" {
 				phonelink.forget
 				tell "unlinked"
@@ -1620,7 +1643,18 @@ object cabmessage : gui.window {
 
 	// ---- a finger drawn up or down: what's shown, scrolled
 	void panned {
-		double Dy = C.pan_dy
+		scroll_by C.pan_dy
+	}
+
+	// a computer's mouse wheel (or touchpad): as a finger drawn, three
+	// lines a step
+	void wheeled {
+		PannedAt = 0
+		scroll_by C.wheel_steps * 60.0
+		tell "scrolled " + (Screen == "thread" ? Back : ListScroll).text
+	}
+
+	void scroll_by double Dy {
 		// (a finger drawn up or down the message being written, longer than
 		// shows: its lines scrolled, a line for each line's height)
 		long Now = gui.now_ms
@@ -1845,6 +1879,11 @@ object cabmessage : gui.window {
 }
 
 int main int Argc, str Argv[] {
+	// (in the background: texts and calls told of, with no window)
+	if Argc > 1 && Argv[1] == "--watch" {
+		watch.run
+		return 0
+	}
 	cabmessage M
 	// (a text to write, from another app: sms:NUMBER, smsto:NUMBER)
 	if Argc > 1 {

@@ -104,7 +104,7 @@ ok "a tap on the caret: its bar, Paste there"
 # pretend one here, on 127.0.0.1), its address and code typed; then its
 # conversations, a text sent through it, and one come told of
 if python3 -c "import cryptography" 2>/dev/null; then
-	python3 "$HERE/fakephone.py" 123456789 "$WORK/phone.log" &
+	FAKE_RING="$WORK/ring" FAKE_TEXT="$WORK/text" python3 "$HERE/fakephone.py" 123456789 "$WORK/phone.log" &
 	PHONE=$!
 	sleep 1
 	(unset CABBY_MESSAGES; CABBY_GUI_SCRIPT="wait 100; $(shot link) text 127.0.0.1; key tab; text 123456789; key enter; wait 100; $(shot linked) close" timeout 60 "$EXE" >"$WORK/out" 2>&1) || fail "linking: the window"
@@ -114,11 +114,28 @@ if python3 -c "import cryptography" 2>/dev/null; then
 	(unset CABBY_MESSAGES; CABBY_GUI_SCRIPT="wait 100; press 1 200 196; wait 100; text Hi; key enter; pause 1500; wait 3000; close" timeout 60 "$EXE" >"$WORK/out" 2>&1) || fail "linked: the window"
 	grep -q "^sms send	+61400111222	Hi" "$WORK/phone.log" || fail "linked: a text sent through the phone ($(tail -3 "$WORK/phone.log"))"
 	said "notified +61400111222" || fail "linked: Anna's answer told of ($(tail -4 "$WORK/out"))"
+	# in the background (cabmessage --watch), no window: a text come in,
+	# and the phone ringing then stopping, told of
+	(sleep 2; touch "$WORK/text" "$WORK/ring"; sleep 3; rm -f "$WORK/ring") &
+	(unset CABBY_MESSAGES; CABMESSAGE_WATCH_ROUNDS=40 timeout 60 "$EXE" --watch >"$WORK/out" 2>&1) || fail "--watch: it ended badly"
+	said "notified +61400111222" || fail "--watch: a text come in, told of ($(cat "$WORK/out"))"
+	said "ringing Anna" && said "ringing stopped" || fail "--watch: the phone ringing, told of ($(cat "$WORK/out"))"
 	kill $PHONE 2>/dev/null
-	ok "on a computer: a phone linked (address and code), its texts read, one sent through it, an answer told of"
+	ok "on a computer: a phone linked (address and code), its texts read, one sent through it, an answer told of; in the background too"
 else
 	echo "skip a phone linked (python3's cryptography isn't here, for a pretend phone)"
 fi
+
+# a computer's mouse wheel: the conversations scrolled down, and a long
+# conversation scrolled back up to older messages
+fresh
+for i in $(seq 20 49); do printf '%s\t%s\t+6140000%04d\tHello number %s\t%s\t0\t1\n' "$i" "$i" "$i" "$i" "$((NOW - 9000 - i))" >>"$STORE"; done
+for i in $(seq 60 99); do printf '%s\t1\t+61400111222\tLine %s of a long talk\t%s\t%s\t1\n' "$i" "$i" "$((NOW - 1000 + i))" "$((i % 2))" >>"$STORE"; done
+run "wheel 1 200 500 -3; wait 50; $(shot wheeled)"
+grep -q "^scrolled 180" "$WORK/out" || fail "the wheel down three steps: the conversations scrolled ($(grep scrolled "$WORK/out"))"
+run "press 1 200 196; wait 100; wheel 1 200 400 3; wait 50"
+grep -q "^scrolled 180" "$WORK/out" || fail "the wheel up three steps: a conversation scrolled back ($(grep -E 'scrolled|open' "$WORK/out"))"
+ok "a computer's mouse wheel scrolls the conversations and a conversation"
 
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh

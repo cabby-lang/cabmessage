@@ -37,6 +37,13 @@ def serve(c):
             else:
                 t, i, what, arg = (got.split("\t", 3) + [""])[:4]
                 LOG.write(f"{what}\t{arg}\n"); LOG.flush()
+                # (files named in $FAKE_RING and $FAKE_TEXT, there: the phone
+                # ringing, Anna calling; and a text come from her)
+                if what == "calls ringing":
+                    ANS[what] = "+61400111222\tAnna" if os.path.exists(os.environ.get("FAKE_RING", "/nonexistent")) else ""
+                if what in ("sms changed", "sms conversations") and os.path.exists(os.environ.get("FAKE_TEXT", "/nonexistent")):
+                    ANS["sms changed"] = "9"
+                    ANS["sms conversations"] = "7\t+61400111222\tAnna\t\tAre you free?\t1767000500\t3\t0"
                 out = lock_key(i + "\t" + ANS.get(what, ""), KEY)
                 if what == "sms send":
                     # (a text sent: Anna answers it, a moment later)

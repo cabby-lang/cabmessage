@@ -1,0 +1,142 @@
+// watch.cby -- CabMessage in the background, on a computer linked to the
+// phone (cabmessage --watch): a text come to the phone, or the phone
+// ringing, told of in a notification with no window open. Started at
+// login as a service of the user's (systemd's), turned on and off from
+// CabMessage's ⋯.
+
+use messages
+use calls
+use phonelink
+use desktop
+use settings
+use files
+use directories
+use shell
+use time
+
+// what's been told of already (each conversation's newest message's
+// time), kept so a restart tells of nothing twice
+str watch_seen_file {
+	str Cache = shell.has("XDG_CACHE_HOME") ? shell.get("XDG_CACHE_HOME") : directories.home + "/.cache"
+	return Cache + "/cabmessage/seen"
+}
+
+void watch_tell const str &Words {
+	if shell.has "CABMESSAGE_TELL" {
+		println Words
+	}
+}
+
+// Runs till it's stopped: the phone asked every second and a half ($CABMESSAGE_WATCH_ROUNDS:
+// only so many times, for the tests)
+void watch.run {
+	desktop.set_app_name "CabMessage"
+	long Rounds = shell.has("CABMESSAGE_WATCH_ROUNDS") ? shell.get("CABMESSAGE_WATCH_ROUNDS").to_int : -1
+	long Changes = -1
+	str Ringing = ""
+	long RingNote = 0
+	str RingWho = ""
+	while Rounds != 0 {
+		if Rounds > 0 {
+			Rounds--
+		}
+		if !phonelink.linked || !phonelink.reachable {
+			time.sleep time.milliseconds(Rounds >= 0 ? 300 : 5000)
+			continue
+		}
+		long Now = messages.changes
+		if Now != Changes {
+			Changes = Now
+			watch_texts
+		}
+		// (the phone ringing: a notification while it does, changed once it stops)
+		list str R = calls.ringing
+		str Is = R.length > 0 ? R[0].copy : ""
+		if Is != Ringing {
+			if Is.length > 0 {
+				RingWho = R.length > 1 && R[1].length > 0 ? R[1].copy : Is.copy
+				RingNote = desktop.notify_numbered "Your phone is ringing", RingWho
+				watch_tell "ringing " + RingWho
+			} else if Ringing.length > 0 {
+				if RingNote != 0 {
+					desktop.notify_again RingNote, "A call from " + RingWho, "Your phone stopped ringing"
+				}
+				watch_tell "ringing stopped"
+			}
+			Ringing = Is.copy
+		}
+		time.sleep time.milliseconds(Rounds >= 0 ? 300 : 1500)
+	}
+}
+
+// the conversations: each with a message come in since it was last
+// looked at, told of (none, the first time ever: they're only noted)
+void watch_texts {
+	str Path = watch_seen_file 
+	bool First = !files.exists(Path)
+	lookup str long Seen
+	if !First {
+		for Line in files.read(Path).split "\n" {
+			list str F = Line.split "\t"
+			if F.length == 2 && F[1].is_int {
+				Seen[F[0]] = F[1].to_int
+			}
+		}
+	}
+	list str Out
+	for Cv in messages.conversations {
+		str T = Cv.Thread.text
+		long Was = Seen.contains(T) ? Seen[T] : 0
+		if !First && Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 {
+			desktop.notify Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last
+			watch_tell "notified " + Cv.Number
+		}
+		Out.add T + "\t" + Cv.When.text
+	}
+	directories.make watch_folder_of(Path)
+	files.write Path, Out.join("\n") + "\n"
+}
+
+// (the folder a file's in)
+str watch_folder_of const str &Path {
+	long Slash = -1
+	for long I = 0; I < Path.length; I++ {
+		if Path[I] == '/' {
+			Slash = I
+		}
+	}
+	return Slash > 0 ? Path[to Slash - 1] : "."
+}
+
+// ---- turned on and off: a service of the user's, started at login
+
+str watch_unit_file {
+	str Config = shell.has("XDG_CONFIG_HOME") ? shell.get("XDG_CONFIG_HOME") : directories.home + "/.config"
+	return Config + "/systemd/user/cabmessage-watch.service"
+}
+
+// whether it's on (and the windows, CabMessage's and CabCall's, needn't
+// tell of texts and calls themselves)
+bool watch.on {
+	return settings.get("cabmessage", "watch", "no") == "yes"
+}
+
+// on (at login, and now) or off; whether that went
+bool watch.set bool On {
+	settings.set "cabmessage", "watch", On ? "yes" : "no"
+	str Unit = watch_unit_file 
+	if !On {
+		shell.run "systemctl --user disable --now cabmessage-watch.service >/dev/null 2>&1 || true"
+		if files.exists Unit {
+			files.delete Unit
+		}
+		return true
+	}
+	str Me = shell.run("readlink -f /proc/self/exe 2>/dev/null").trim
+	if Me.length == 0 {
+		Me = "cabmessage"
+	}
+	directories.make watch_folder_of(Unit)
+	files.write Unit, "[Unit]\nDescription=CabMessage: your phone's texts and calls told of\n\n[Service]\nExecStart=" + Me + " --watch\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n"
+	return shell.run("systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now cabmessage-watch.service >/dev/null 2>&1 && echo ok").trim == "ok"
+}
