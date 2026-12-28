@@ -58,6 +58,13 @@ said "sent to +61400111222: See you!" || fail "sent to Anna"
 grep -q "	1	+61400111222	See you!	" "$STORE" || fail "kept in her conversation: $(tail -1 "$STORE")"
 ok "a text written and sent, into its conversation"
 
+# the caret moved: tapped at the message's start, a word put in front;
+# then Left and a letter, before the end's "!"
+fresh
+run "press 1 200 360; wait 100; press 1 150 800; key S; key e; key e; key space; key y; key o; key u; key !; wait 50; press 1 34 800; key O; key h; key space; key end; key left; key Z; wait 50; $(shot caret) press 1 350 800; wait 100;"
+said "sent to +61400111222: Oh See youZ!" || fail "the caret tapped to the start, then Left from the end"
+ok "the caret moved, by a tap and by the arrows"
+
 # found by their words: "guit", Ben's message; tapped, his conversation at it
 fresh
 run "press 1 150 90; key g; key u; key i; key t; wait 100; $(shot found) press 1 200 180; wait 200; $(shot shown)"
