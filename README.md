@@ -18,7 +18,7 @@ The first time, it asks to read and send SMS and to read your contacts (their na
 
 ## Building it
 
-It needs Cabby 1.123.0 or newer (the message box's caret moved by a tap; a phone's letters shown as they're typed).
+It needs Cabby 1.123.1 or newer (the message box's caret moved by a tap; a phone's letters shown as they're typed).
 
 ```sh
 make apk                     # cabmessage.apk: put it on the phone

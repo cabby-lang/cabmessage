@@ -72,6 +72,7 @@ object cabmessage : gui.window {
 	list messages.message Msgs
 	double Back                  // how far it's scrolled back from its newest
 	double MostBack
+	str ToldLines            // (what was last told of the message's lines)
 	look.text_box DraftBox   // the text being written, over several lines
 	long Showing                 // a message found, scrolled to (its id; 0: none)
 	bool ShowPending
@@ -719,6 +720,12 @@ object cabmessage : gui.window {
 		// tapped; Up and Down a line)
 		DraftBox.Ink = P.Text.copy
 		DraftBox.draw C, SIDE + 16.0, Fy + 14.0, Fw - 32.0, Fh - 28.0, Typing == "draft"
+		// (for tests: its lines, and how many show)
+		str Shows = "message lines " + Rows.text + ", showing " + DraftBox.Showing.text
+		if Shows != ToldLines {
+			ToldLines = Shows.copy
+			tell Shows
+		}
 		add_zone SIDE, Fy, Fw, Fh, "draft", 0, ""
 		int DraftPart = C.part "entry", "Text message", SIDE, Fy, Fw, Fh
 		if DraftBox.Text.length > 0 {
