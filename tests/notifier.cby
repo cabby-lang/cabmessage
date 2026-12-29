@@ -1,0 +1,72 @@
+// notifier.cby -- a pretend notification centre, for the tests (as
+// Cabpatch's is): on a bus of the test's own, it takes Notify, writes
+// what each was (its summary and actions) to the log given, and a moment
+// later says the action $NOTIFIER_CHOOSE was chosen on it (ActionInvoked),
+// as a person clicking it would.
+//   cabby notifier.cby LOG
+use dbus
+use events
+use files
+use shell
+use time
+
+object notifier {
+	dbus.bus Bus
+	timer Later
+	str Log
+	long Next
+	list long Pending
+
+	void begin const str &Path {
+		Log = Path.copy
+		Bus = dbus.session
+		Bus.own_name "org.freedesktop.Notifications"
+		Bus.serve "/org/freedesktop/Notifications"
+		Bus.on_call answer
+		Later.on_tick choose
+		files.write Log, "ready\n"
+	}
+
+	void answer {
+		json Values = Bus.call_values
+		if Bus.call_name != "Notify" {
+			Bus.fail "org.freedesktop.DBus.Error.UnknownMethod", "no " + Bus.call_name
+			return
+		}
+		long Id = Values[1].long
+		if Id == 0 {
+			Next++
+			Id = Next
+		}
+		list str Actions
+		for A in Values[5] {
+			Actions.add A.str
+		}
+		files.write Log, files.read(Log) + "shown " + Id.text + ": " + Values[3].str + " | " + Values[4].str + " | " + Actions.join(",") + "\n"
+		dbus.message A = dbus.answer
+		A.add_uint Id
+		Bus.reply A
+		if shell.has("NOTIFIER_CHOOSE") && Actions.contains(shell.get("NOTIFIER_CHOOSE")) {
+			Pending.add Id
+			Later.after time.milliseconds(400)
+		}
+	}
+
+	void choose {
+		list long Ids = Pending.copy
+		for Id in Ids {
+			dbus.message S = dbus.signal_message "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked"
+			S.add_uint Id
+			S.add_str shell.get("NOTIFIER_CHOOSE")
+			Bus.send S
+		}
+		Pending.clear
+	}
+}
+
+int main int Argc, str Argv[] {
+	notifier N
+	N.begin Argv[1]
+	events.run
+	return 0
+}

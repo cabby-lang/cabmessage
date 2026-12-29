@@ -42,8 +42,10 @@ def serve(c):
                 if what == "calls ringing":
                     ANS[what] = "+61400111222\tAnna" if os.path.exists(os.environ.get("FAKE_RING", "/nonexistent")) else ""
                 if what in ("sms changed", "sms conversations") and os.path.exists(os.environ.get("FAKE_TEXT", "/nonexistent")):
-                    ANS["sms changed"] = "9"
-                    ANS["sms conversations"] = "7\t+61400111222\tAnna\t\tAre you free?\t1767000500\t3\t0"
+                    # (a new one each time the file's touched: its time, the text's)
+                    m = int(os.path.getmtime(os.environ["FAKE_TEXT"]))
+                    ANS["sms changed"] = str(10 + m)
+                    ANS["sms conversations"] = "7\t+61400111222\tAnna\t\tAre you free?\t" + str(m) + "\t3\t0"
                 out = lock_key(i + "\t" + ANS.get(what, ""), KEY)
                 if what == "sms send":
                     # (a text sent: Anna answers it, a moment later)

@@ -120,6 +120,36 @@ if python3 -c "import cryptography" 2>/dev/null; then
 	(unset CABBY_MESSAGES; CABMESSAGE_WATCH_ROUNDS=40 timeout 60 "$EXE" --watch >"$WORK/out" 2>&1) || fail "--watch: it ended badly"
 	said "notified +61400111222" || fail "--watch: a text come in, told of ($(cat "$WORK/out"))"
 	said "ringing Anna" && said "ringing stopped" || fail "--watch: the phone ringing, told of ($(cat "$WORK/out"))"
+	# its notifications clicked (a pretend notification centre, on a bus of
+	# the test's own): a text's Reply, CabMessage opened at the
+	# conversation; the phone ringing, Decline; a call missed, Call back
+	if command -v dbus-daemon >/dev/null; then
+		cabby -c "$HERE/notifier.cby" -o "$WORK/notifier" >/dev/null 2>&1
+		BUS=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 --address="unix:path=$WORK/bus" 3>"$WORK/bus.pid" </dev/null)
+		notified() {   # (the watcher run with the notification centre choosing $1)
+			NOTIFIER_CHOOSE=$1 DBUS_SESSION_BUS_ADDRESS=$BUS "$WORK/notifier" "$WORK/notes.log" &
+			NOTES=$!
+			sleep 1
+			(unset CABBY_MESSAGES; DBUS_SESSION_BUS_ADDRESS=$BUS CABMESSAGE_WATCH_ROUNDS=40 timeout 60 "$EXE" --watch >"$WORK/out" 2>&1)
+			kill $NOTES 2>/dev/null
+		}
+		rm -f "$WORK/ring"
+		(sleep 2; touch "$WORK/text") &
+		notified reply
+		grep -q "^shown .*: Anna | Are you free? | default,Open,reply,Reply$" "$WORK/notes.log" || fail "notifications: a text's, with Reply ($(cat "$WORK/notes.log"))"
+		said "open cabmessage sms:+61400111222" || fail "notifications: a text's Reply, CabMessage opened at the conversation"
+		(sleep 2; touch "$WORK/ring"; sleep 3; rm -f "$WORK/ring") &
+		notified decline
+		grep -q "^incall decline" "$WORK/phone.log" || fail "notifications: the phone ringing, Decline, declined on the phone ($(tail -3 "$WORK/phone.log"))"
+		(sleep 2; touch "$WORK/ring"; sleep 3; rm -f "$WORK/ring") &
+		notified call
+		grep -q "^shown .*: A call from Anna | Your phone stopped ringing | default,Open,call,Call back,text,Message$" "$WORK/notes.log" || fail "notifications: a call missed, with Call back"
+		grep -q "^calls place	+61400111222" "$WORK/phone.log" || fail "notifications: Call back, a call made on the phone ($(tail -3 "$WORK/phone.log"))"
+		kill "$(cat "$WORK/bus.pid")" 2>/dev/null
+		ok "its notifications clicked: a text's Reply, Decline, Call back"
+	else
+		echo "skip notifications clicked (no dbus-daemon)"
+	fi
 	kill $PHONE 2>/dev/null
 	ok "on a computer: a phone linked (address and code), its texts read, one sent through it, an answer told of; in the background too"
 else

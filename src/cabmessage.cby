@@ -117,6 +117,8 @@ object cabmessage : gui.window {
 	bool EditBar               // the message's Cut, Copy, Paste, Select all, above it (a long press on it)
 	int HeldN                  // which
 	str Opening              // an sms: address it was opened with
+	list long NoticeNumbers  // (the notifications it's shown, and whose: their numbers)
+	list str NoticeWho
 
 	void build {
 		set_title "CabMessage"
@@ -274,8 +276,13 @@ object cabmessage : gui.window {
 			}
 			// (told of by CabMessage in the background, if it's on: not twice)
 			if Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 && Before.length > 0 && !watch.on {
-				desktop.notify Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last
+				list str Actions = {"default", "Open", "reply", "Reply"}
+				long N = desktop.notify_with(Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0)
 				Told.add Cv.Number.copy
+				if N != 0 {
+					NoticeNumbers.add N
+					NoticeWho.add Cv.Number.copy
+				}
 			}
 		}
 		for N in Told {
@@ -300,6 +307,18 @@ object cabmessage : gui.window {
 		if Opened.length > 0 && Screen != "allow" {
 			write_to Opened
 			C.redraw
+		}
+		// (a notification of its own clicked, or its Reply: that conversation)
+		desktop.notice_action Chosen = desktop.next_action
+		if Chosen.Number != 0 {
+			for i in NoticeNumbers.length {
+				if NoticeNumbers[i] == Chosen.Number {
+					str Num = NoticeWho[i].copy
+					tell "notice " + Chosen.Key + " " + Num
+					write_to "sms:" + Num
+					C.redraw
+				}
+			}
 		}
 		if Note.length > 0 && gui.now_ms - NoteAt > 2200 {
 			Note = ""

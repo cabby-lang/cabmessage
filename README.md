@@ -18,7 +18,7 @@ The first time, it asks to read and send SMS and to read your contacts (their na
 
 ## Building it
 
-It needs Cabby 1.127.1 or newer (a phone linked over the Wi-Fi, found again when its address changes).
+It needs Cabby 1.130.0 or newer (notifications that do something when they're clicked).
 
 ## On a computer
 
@@ -38,6 +38,15 @@ starts `cabmessage --watch` in the background, now and each time you log
 in (as a service of yours, with systemd), and notifications come to your
 desktop's notification centre as a text arrives or the phone rings. The
 same item turns it off.
+
+Its notifications do something: a text's opens CabMessage at the
+conversation (click it, or **Reply**); while the phone rings, **Decline**
+turns the call down on the phone (if CabCall is the phone's phone app);
+a call missed has **Call back**, which calls them on the phone, and
+**Message**. On the phone itself, a text's notification opens its
+conversation too, and **Reply** there lets you type the answer in the
+notification and send it without opening CabMessage, with **Mark as
+read** beside it.
 
 If the phone gets a new address from your router, CabMessage finds it on
 the network by itself (only your linked phone can answer it).
