@@ -203,5 +203,5 @@ bool watch.set bool On {
 	}
 	directories.make watch_folder_of(Unit)
 	files.write Unit, "[Unit]\nDescription=CabMessage: your phone's texts and calls told of\n\n[Service]\nExecStart=" + Me + " --watch\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n"
-	return shell.run("systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now cabmessage-watch.service >/dev/null 2>&1 && echo ok").trim == "ok"
+	return shell.run("systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now cabmessage-watch.service >/dev/null 2>&1 && echo ok || true").trim == "ok"
 }
