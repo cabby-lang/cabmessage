@@ -72,7 +72,7 @@ void watch.run {
 				RingWho = R.length > 1 && R[1].length > 0 ? R[1].copy : Is.copy
 				RingNumber = Is.copy
 				list str Actions = {"default", "Open", "decline", "Decline"}
-				RingNote = desktop.notify_with("Your phone is ringing", RingWho, Actions, 0)
+				RingNote = desktop.notify_with "Your phone is ringing", RingWho, Actions, 0
 				watch_tell "ringing " + RingWho
 				if RingNote != 0 {
 					Numbers.add RingNote
@@ -82,7 +82,7 @@ void watch.run {
 				if RingNote != 0 {
 					// (after: call back, or text them)
 					list str Actions = {"default", "Open", "call", "Call back", "text", "Message"}
-					long N = desktop.notify_with("A call from " + RingWho, "Your phone stopped ringing", Actions, RingNote)
+					long N = desktop.notify_with "A call from " + RingWho, "Your phone stopped ringing", Actions, RingNote
 					Numbers.add N
 					Whats.add "called\t" + RingNumber
 				}
@@ -149,7 +149,7 @@ void watch_texts list long &Numbers, list str &Whats {
 		long Was = Seen.contains(T) ? Seen[T] : 0
 		if !First && Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 {
 			list str Actions = {"default", "Open", "reply", "Reply"}
-			long N = desktop.notify_with(Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0)
+			long N = desktop.notify_with Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0
 			watch_tell "notified " + Cv.Number
 			if N != 0 {
 				Numbers.add N

@@ -277,7 +277,7 @@ object cabmessage : gui.window {
 			// (told of by CabMessage in the background, if it's on: not twice)
 			if Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 && Before.length > 0 && !watch.on {
 				list str Actions = {"default", "Open", "reply", "Reply"}
-				long N = desktop.notify_with(Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0)
+				long N = desktop.notify_with Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0
 				Told.add Cv.Number.copy
 				if N != 0 {
 					NoticeNumbers.add N
