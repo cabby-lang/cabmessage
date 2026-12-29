@@ -340,6 +340,10 @@ object cabmessage : gui.window {
 	}
 
 	void add_zone double X, double Y, double W, double H, const str &What, int N, const str &Id {
+		// (lit with the mouse over it: it does something when clicked)
+		if What != "" && What != "away" && What != "held away" && What != "search" && What != "link field" && What != "to number" && What != "to" && What != "draft" && What != "message" {
+			C.clickable X, Y, W, H
+		}
 		zone Z
 		Z.X = X
 		Z.Y = Y
