@@ -13,6 +13,7 @@ use files
 use directories
 use shell
 use time
+use processes
 
 // what's been told of already (each conversation's newest message's
 // time), kept so a restart tells of nothing twice
@@ -36,6 +37,9 @@ void watch.run {
 	str Ringing = ""
 	long RingNote = 0
 	str RingWho = ""
+	str RingNumber = ""
+	list long Numbers          // (its notifications, what each is: a text's, a call's)
+	list str Whats
 	while Rounds != 0 {
 		if Rounds > 0 {
 			Rounds--
@@ -47,7 +51,18 @@ void watch.run {
 		long Now = messages.changes
 		if Now != Changes {
 			Changes = Now
-			watch_texts
+			watch_texts Numbers, Whats
+		}
+		// (one of its notifications clicked, or a button: done)
+		desktop.notice_action Chosen = desktop.next_action
+		while Chosen.Number != 0 {
+			for i in Numbers.length {
+				if Numbers[i] == Chosen.Number {
+					str W = Whats[i].copy
+					watch_chosen W, Chosen.Key
+				}
+			}
+			Chosen = desktop.next_action
 		}
 		// (the phone ringing: a notification while it does, changed once it stops)
 		list str R = calls.ringing
@@ -55,11 +70,21 @@ void watch.run {
 		if Is != Ringing {
 			if Is.length > 0 {
 				RingWho = R.length > 1 && R[1].length > 0 ? R[1].copy : Is.copy
-				RingNote = desktop.notify_numbered "Your phone is ringing", RingWho
+				RingNumber = Is.copy
+				list str Actions = {"default", "Open", "decline", "Decline"}
+				RingNote = desktop.notify_with "Your phone is ringing", RingWho, Actions, 0
 				watch_tell "ringing " + RingWho
+				if RingNote != 0 {
+					Numbers.add RingNote
+					Whats.add "ringing\t" + Is
+				}
 			} else if Ringing.length > 0 {
 				if RingNote != 0 {
-					desktop.notify_again RingNote, "A call from " + RingWho, "Your phone stopped ringing"
+					// (after: call back, or text them)
+					list str Actions = {"default", "Open", "call", "Call back", "text", "Message"}
+					long N = desktop.notify_with "A call from " + RingWho, "Your phone stopped ringing", Actions, RingNote
+					Numbers.add N
+					Whats.add "called\t" + RingNumber
 				}
 				watch_tell "ringing stopped"
 			}
@@ -69,9 +94,44 @@ void watch.run {
 	}
 }
 
+// an action chosen on one of its notifications: What it was ("text",
+// "ringing" or "called", and the number), Key the action
+void watch_chosen const str &What, const str &Key {
+	list str F = What.split "\t"
+	if F.length < 2 {
+		return
+	}
+	str Kind = F[0].copy
+	str Number = F[1].copy
+	watch_tell "chosen " + Kind + " " + Key + " " + Number
+	if Kind == "ringing" && Key == "decline" {
+		calls.decline
+	} else if Kind == "called" && Key == "call" {
+		calls.place Number
+	} else if Kind == "text" || (Kind == "called" && Key == "text") {
+		watch_open "cabmessage", "sms:" + Number
+	} else if Kind == "ringing" || Kind == "called" {
+		watch_open "cabcall", "tel:" + Number
+	}
+}
+
+// a program of the suite opened at an address (CabMessage at a
+// conversation, CabCall at a number): this one's own, for CabMessage
+void watch_open const str &Program, const str &Address {
+	str Me = shell.run("readlink -f /proc/self/exe 2>/dev/null").trim
+	str Path = Program == "cabmessage" && Me.length > 0 ? Me.copy : Program.copy
+	if shell.has "CABMESSAGE_WATCH_ROUNDS" {
+		watch_tell "open " + Program + " " + Address
+		return
+	}
+	process P
+	P.detach
+	P.start "exec '" + Path.replace("'", "") + "' '" + Address.replace("'", "") + "'"
+}
+
 // the conversations: each with a message come in since it was last
 // looked at, told of (none, the first time ever: they're only noted)
-void watch_texts {
+void watch_texts list long &Numbers, list str &Whats {
 	str Path = watch_seen_file 
 	bool First = !files.exists(Path)
 	lookup str long Seen
@@ -88,8 +148,13 @@ void watch_texts {
 		str T = Cv.Thread.text
 		long Was = Seen.contains(T) ? Seen[T] : 0
 		if !First && Cv.When > Was && !Cv.LastMine && Cv.Unread > 0 {
-			desktop.notify Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last
+			list str Actions = {"default", "Open", "reply", "Reply"}
+			long N = desktop.notify_with Cv.Name.length > 0 ? Cv.Name : Cv.Number, Cv.Last, Actions, 0
 			watch_tell "notified " + Cv.Number
+			if N != 0 {
+				Numbers.add N
+				Whats.add "text\t" + Cv.Number
+			}
 		}
 		Out.add T + "\t" + Cv.When.text
 	}
