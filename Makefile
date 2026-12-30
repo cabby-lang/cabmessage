@@ -43,4 +43,8 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/cabmessage $(DESTDIR)$(PREFIX)/share/applications/cabmessage.desktop \
 		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/cabmessage.svg
 
-.PHONY: all apk check test install uninstall
+.PHONY: all apk check test install uninstall clean
+
+clean:
+	rm -f cabmessage cabmessage.apk
+	rm -rf shots
