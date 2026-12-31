@@ -573,6 +573,7 @@ object cabmessage : gui.window {
 		C.set_color Typing == "search" ? P.Accent.copy : P.Edge.copy
 		C.set_line_width 1.5
 		C.round_rectangle X + 0.75, Sy + 0.75, Wd - 1.5, 48.5, 16.0
+		typing_box "search", X, Sy, Wd, 50.0
 		look.icon C, "search", X + 14.0, Sy + 13.0, 24.0, P.Sub
 		C.set_font font("Sans", 18.0)
 		str Shown = look.fitted C, Search, Wd - 100.0
@@ -857,6 +858,7 @@ object cabmessage : gui.window {
 		C.set_color Typing == "draft" ? P.Accent.copy : P.Edge.copy
 		C.set_line_width 1.5
 		C.round_rectangle SIDE + 0.75, Fy + 0.75, Fw - 1.5, Fh - 1.5, 22.0
+		typing_box "draft", SIDE, Fy, Fw, Fh
 		C.set_font font("Sans", 18.0)
 		if DraftBox.Text.length == 0 {
 			C.set_color P.Sub
@@ -985,6 +987,7 @@ object cabmessage : gui.window {
 		C.set_color Typing == "to" ? P.Accent.copy : P.Edge.copy
 		C.set_line_width 1.5
 		C.round_rectangle X + 0.75, Y + 0.75, Wd - 1.5, 48.5, 16.0
+		typing_box "to", X, Y, Wd, 50.0
 		C.set_font font("Sans Bold", 15.0)
 		C.set_color P.Sub
 		C.write X + 16.0, Y + 15.0, "To"
@@ -1347,6 +1350,7 @@ object cabmessage : gui.window {
 			C.set_color On ? P.Accent.copy : P.Edge.copy
 			C.set_line_width 1.5
 			C.round_rectangle X + 0.75, Y + 0.75, Wd - 1.5, 48.5, 16.0
+			typing_box Keys[i], X, Y, Wd, 50.0
 			C.set_font font("Sans", 18.0)
 			C.set_color Value.length > 0 ? P.Text.copy : P.Sub.copy
 			str Shown = Value.length > 0 ? Value.copy : Hints[i].copy
@@ -1386,6 +1390,14 @@ object cabmessage : gui.window {
 		set_typing ""
 		reload
 		tell "screen list, conversations " + Convos.length.text
+	}
+
+	// (where a box is, as it's drawn, if it's the one typed in: on a
+	// phone, only a touch on it brings the keyboard back)
+	void typing_box const str &Which, double X, double Y, double W, double H {
+		if Typing == Which {
+			C.set_typing_at X, Y, W, H
+		}
 	}
 
 	void set_typing const str &Where {
