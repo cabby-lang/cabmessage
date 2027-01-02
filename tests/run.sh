@@ -24,8 +24,12 @@ ok() { echo "ok   $*"; }
 shot() { [ -n "$SHOTS" ] && echo "shot $SHOTS/$1.png;" || true; }
 said() { grep -qx -- "$1" "$WORK/out"; }
 export CABMESSAGE_TELL=1 LANG=C.UTF-8 SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
-export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share"
+export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share" XDG_CACHE_HOME="$WORK/home/.cache" XDG_STATE_HOME="$WORK/home/.local/state"
 mkdir -p "$HOME"
+# (no desktop's bus: run on a desktop, its notification centre would be
+# shown the tests' pretend texts and calls; the notification tests below
+# start a bus of their own)
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$WORK/no-bus"
 # (the pretend texts, as they were, for a run: their times from now)
 fresh() {
 	rm -rf "$WORK/store"
@@ -125,25 +129,39 @@ if python3 -c "import cryptography" 2>/dev/null; then
 	# conversation; the phone ringing, Decline; a call missed, Call back
 	if command -v dbus-daemon >/dev/null; then
 		cabby -c "$HERE/notifier.cby" -o "$WORK/notifier" >/dev/null 2>&1
-		BUS=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 --address="unix:path=$WORK/bus" 3>"$WORK/bus.pid" </dev/null)
+		BUS=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 --address="unix:path=$WORK/bus" 3>"$WORK/bus.pid" </dev/null 2>"$WORK/bus.err")
+		# (no bus of its own: with DBUS_SESSION_BUS_ADDRESS empty, they'd
+		# find the desktop's, and its notification centre would get them)
+		[ -n "$BUS" ] || fail "notifications: the test's own bus didn't start (dbus-daemon said: $(tr '\n' ';' <"$WORK/bus.err"))"
+		BUS=${BUS:-unix:path=$WORK/no-bus}
 		notified() {   # (the watcher run with the notification centre choosing $1)
-			NOTIFIER_CHOOSE=$1 DBUS_SESSION_BUS_ADDRESS=$BUS "$WORK/notifier" "$WORK/notes.log" &
+			NOTIFIER_CHOOSE=$1 DBUS_SESSION_BUS_ADDRESS=$BUS "$WORK/notifier" "$WORK/notes.log" >"$WORK/notifier-$1.out" 2>&1 &
 			NOTES=$!
 			sleep 1
 			(unset CABBY_MESSAGES; DBUS_SESSION_BUS_ADDRESS=$BUS CABMESSAGE_WATCH_ROUNDS=40 timeout 60 "$EXE" --watch >"$WORK/out" 2>&1)
 			kill $NOTES 2>/dev/null
+			cp "$WORK/out" "$WORK/watch-$1.out"
 		}
+		# (what each said, when a notification test fails: the watcher's,
+		# the pretend notification centre's, and what it was shown)
+		heard() {
+			echo "watcher: $(tr '\n' ';' <"$WORK/watch-$1.out" | tail -c 600)"
+			echo "notification centre: $(tr '\n' ';' <"$WORK/notifier-$1.out" 2>/dev/null) shown: $(tr '\n' ';' <"$WORK/notes.log")"
+		}
+		if [ ! -x "$WORK/notifier" ]; then
+			fail "notifications: the pretend notification centre didn't build ($(cabby -c "$HERE/notifier.cby" -o "$WORK/notifier" 2>&1 | head -3))"
+		fi
 		rm -f "$WORK/ring"
 		(sleep 2; touch "$WORK/text") &
 		notified reply
-		grep -q "^shown .*: Anna | Are you free? | default,Open,reply,Reply$" "$WORK/notes.log" || fail "notifications: a text's, with Reply ($(cat "$WORK/notes.log"))"
-		said "open cabmessage sms:+61400111222" || fail "notifications: a text's Reply, CabMessage opened at the conversation"
+		grep -q "^shown .*: Anna | Are you free? | default,Open,reply,Reply$" "$WORK/notes.log" || fail "notifications: a text's, with Reply ($(heard reply))"
+		said "open cabmessage sms:+61400111222" || fail "notifications: a text's Reply, CabMessage opened at the conversation ($(heard reply))"
 		(sleep 2; touch "$WORK/ring"; sleep 3; rm -f "$WORK/ring") &
 		notified decline
-		grep -q "^incall decline" "$WORK/phone.log" || fail "notifications: the phone ringing, Decline, declined on the phone ($(tail -3 "$WORK/phone.log"))"
+		grep -q "^incall decline" "$WORK/phone.log" || fail "notifications: the phone ringing, Decline, declined on the phone ($(tail -3 "$WORK/phone.log"); $(heard decline))"
 		(sleep 2; touch "$WORK/ring"; sleep 3; rm -f "$WORK/ring") &
 		notified call
-		grep -q "^shown .*: A call from Anna | Your phone stopped ringing | default,Open,call,Call back,text,Message$" "$WORK/notes.log" || fail "notifications: a call missed, with Call back"
+		grep -q "^shown .*: A call from Anna | Your phone stopped ringing | default,Open,call,Call back,text,Message$" "$WORK/notes.log" || fail "notifications: a call missed, with Call back ($(heard call))"
 		grep -q "^calls place	+61400111222" "$WORK/phone.log" || fail "notifications: Call back, a call made on the phone ($(tail -3 "$WORK/phone.log"))"
 		kill "$(cat "$WORK/bus.pid")" 2>/dev/null
 		ok "its notifications clicked: a text's Reply, Decline, Call back"

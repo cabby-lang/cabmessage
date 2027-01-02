@@ -20,7 +20,12 @@ object notifier {
 	void begin const str &Path {
 		Log = Path.copy
 		Bus = dbus.session
-		Bus.own_name "org.freedesktop.Notifications"
+		// (the name already someone else's: on the wrong bus, a desktop's
+		// own, whose notification centre would be shown them instead)
+		if !Bus.own_name("org.freedesktop.Notifications") {
+			files.write Log, "not ours: org.freedesktop.Notifications is someone else's, on " + shell.get("DBUS_SESSION_BUS_ADDRESS") + "\n"
+			exit 1
+		}
 		Bus.serve "/org/freedesktop/Notifications"
 		Bus.on_call answer
 		Later.on_tick choose
